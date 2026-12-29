@@ -1,0 +1,487 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Shared OEA team workspace holding preset Google Sheet configuration metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rosterSheetUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "classProfileSheetUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "preferSemesterProfile": {
+          "type": "boolean"
+        },
+        "isPublicTeamPreset": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "ownerId",
+        "rosterSheetUrl",
+        "isPublicTeamPreset",
+        "updatedBy",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeacherInput": {
+      "title": "TeacherInput",
+      "description": "Configured Google Sheet input link for a foreign teacher.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "sheetUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "sheetName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "detectedDocTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "recordCount": {
+          "type": "number"
+        },
+        "lastSyncedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "teacherName",
+        "sheetUrl",
+        "sheetName",
+        "detectedDocTitle",
+        "recordCount",
+        "lastSyncedAt",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TargetReport": {
+      "title": "TargetReport",
+      "description": "Configured OEA target report template, Google Sheet URL, and column layout.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "sheetUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "detectedDocTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "detectedSheetName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "layout": {
+          "type": "string",
+          "enum": ["vertical", "horizontal"]
+        },
+        "columns": {
+          "type": "array",
+          "description": "Bounded list of up to 16 column definitions."
+        },
+        "classPrefixes": {
+          "type": "array",
+          "description": "Bounded list of up to 120 class prefixes."
+        },
+        "availableWeeks": {
+          "type": "array",
+          "description": "Optional bounded list of up to 60 detected week numbers."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "code",
+        "label",
+        "sheetUrl",
+        "detectedDocTitle",
+        "detectedSheetName",
+        "layout",
+        "columns",
+        "classPrefixes",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeachingSession": {
+      "title": "TeachingSession",
+      "description": "Individual class session record with original notes, AI suggestions, and reviewed Vietnamese report text.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceSheetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sourceSheetUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "date": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "weekNumber": {
+          "type": "number"
+        },
+        "sourceTabName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "targetReportId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "origMaterial": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "origTeachingNotes": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "origHomework": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "origComment": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "origNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "aiMaterial": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "aiTeachingNotes": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "aiHomework": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "aiComment": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "aiNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "finalMaterial": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "finalTeachingNotes": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "finalHomework": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "finalComment": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "finalNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "isAbsent": {
+          "type": "boolean"
+        },
+        "needsReview": {
+          "type": "boolean"
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "suggested", "approved", "edited_approved"]
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "sourceSheetId",
+        "sourceSheetUrl",
+        "teacherName",
+        "className",
+        "date",
+        "targetReportId",
+        "origMaterial",
+        "origTeachingNotes",
+        "origHomework",
+        "origComment",
+        "origNotes",
+        "aiMaterial",
+        "aiTeachingNotes",
+        "aiHomework",
+        "aiComment",
+        "aiNotes",
+        "finalMaterial",
+        "finalTeachingNotes",
+        "finalHomework",
+        "finalComment",
+        "finalNotes",
+        "isAbsent",
+        "needsReview",
+        "reviewNote",
+        "status",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClassProfile": {
+      "title": "ClassProfile",
+      "description": "Fixed semester-long class master data mapping a class to its teacher and textbook/curriculum.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "material": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "targetReportId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "workspaceId",
+        "className",
+        "teacherName",
+        "material",
+        "targetReportId",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin UID allowlist documents."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Shared team workspace preset metadata (primary document: oea_main)."
+    },
+    "/workspaces/{workspaceId}/teacherInputs/{inputId}": {
+      "schema": { "$ref": "#/entities/TeacherInput" },
+      "description": "Shared Google Sheet links for all configured foreign teachers."
+    },
+    "/workspaces/{workspaceId}/targetReports/{reportId}": {
+      "schema": { "$ref": "#/entities/TargetReport" },
+      "description": "Shared OEA target report templates, URLs, and column layouts."
+    },
+    "/workspaces/{workspaceId}/classProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/ClassProfile" },
+      "description": "One-time semester master data mapping classes to teachers and textbooks/curricula."
+    },
+    "/workspaces/{workspaceId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TeachingSession" },
+      "description": "Shared class teaching sessions synced from teacher sheets and reviewed by translators."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Phase 2 OEA Teaching Report Automation",
+  "description": "Automate OEA Vietnam teaching report workflows by processing logs, standardizing data, and generating weekly reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
