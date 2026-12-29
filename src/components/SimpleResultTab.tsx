@@ -694,7 +694,9 @@ export function SimpleResultTab({
               customRules: state.translationRules ?? [],
             }),
           });
-          data = await resp.json();
+          data = await resp.json().catch(() => {
+            throw new Error(`Máy chủ của app không phản hồi đúng (mã ${resp.status}). Hãy kiểm tra bản publish.`);
+          });
           if (!resp.ok) throw new Error(data.error || 'Không dịch được tự động.');
         } catch (err) {
           // Keep the results of the other requests
@@ -703,6 +705,7 @@ export function SimpleResultTab({
           continue;
         }
         failedCount += Array.isArray(data.failedIds) ? data.failedIds.length : 0;
+        if (data.failureReason) lastError = String(data.failureReason);
         if (Array.isArray(data.results)) {
           allResults.push(...(data.results as Array<Record<string, unknown>>));
         }
