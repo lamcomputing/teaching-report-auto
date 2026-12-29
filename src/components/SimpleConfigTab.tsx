@@ -38,10 +38,15 @@ import {
   parseClassProfilesRows,
   parseRosterRows,
   rerouteSessionsToTargetReports,
+  CLEARED_TRANSLATION,
+  createOccurrenceCounter,
+  sessionMergeKey,
+  sessionOccurrence,
 } from '../lib/stationEngine';
 import {
   extractWeekNumberFromTabName,
   inferWeekNumberFromDate,
+  isClassAbsent,
   normalizeClassName,
 } from '../lib/normalizers';
 import { parseWeeklyReportMatrix, sheetToMatrixWithMerges } from '../lib/parsers';
@@ -390,7 +395,7 @@ export function SimpleConfigTab({
         }),
       });
       const data = await resp.json();
-      if (!resp.ok) return;
+      if (!resp.ok) throw new Error(data.error || 'Không quét được file báo cáo.');
 
       const { docTitle, detectedClasses, appliedPrefixes } = applyInspectedReportData(reportId, data);
       const clsSummary =
@@ -402,8 +407,10 @@ export function SimpleConfigTab({
       if (docTitle) {
         onNotify(`Tự nhận file "${docTitle}"${clsSummary}.`, 'success');
       }
-    } catch {
-      // Silent fallback on auto-detect
+    } catch (err) {
+      // Allow a retry with the same link, and say why the class list is missing
+      delete lastDetectedUrlRef.current[reportId];
+      onNotify(err instanceof Error ? err.message : 'Không quét được file báo cáo.', 'error');
     } finally {
       setDetectingId((prev) => (prev === reportId ? null : prev));
     }
@@ -434,7 +441,10 @@ export function SimpleConfigTab({
       const baseSessions = prev.sessions.filter((s) => !s.id.startsWith('demo_'));
       const existingByKey = new Map<string, StationSessionRecord>();
       baseSessions.forEach((s) =>
-        existingByKey.set(`${s.className}|${s.date}|${s.sourceSheetId}`, s)
+        existingByKey.set(
+          sessionMergeKey(s.className, s.date, s.sourceSheetId, sessionOccurrence(s.id)),
+          s
+        )
       );
       const nextSessions = baseSessions.map((s) => {
         if (s.sourceSheetId !== teacher.id) return s;
@@ -452,9 +462,12 @@ export function SimpleConfigTab({
         (selectedSheet ? extractWeekNumberFromTabName(selectedSheet) : null) ??
         (syncWeek !== 'auto' ? syncWeek : null);
 
+      const nextOccurrence = createOccurrenceCounter();
       for (const rec of records) {
         if (!rec.tenLopBaoCao || !rec.ngayHoc) continue;
-        const key = `${rec.tenLopBaoCao}|${rec.ngayHoc}|${teacher.id}`;
+        const occurrence = nextOccurrence(rec.tenLopBaoCao, rec.ngayHoc);
+        const key = sessionMergeKey(rec.tenLopBaoCao, rec.ngayHoc, teacher.id, occurrence);
+        const isAbsent = isClassAbsent(rec.noiDung, rec.nhanXet);
         const existing = existingByKey.get(key);
         const prof = profileByClass.get(normalizeClassName(rec.tenLopBaoCao));
         const rowTeacherName =
@@ -503,7 +516,10 @@ export function SimpleConfigTab({
                       origHomework: rec.btvn,
                       origComment: rec.nhanXet,
                       origNotes: rec.ghiChu,
-                      status: existing.status === 'edited_approved' ? 'edited_approved' : 'pending',
+                      ...(existing.status === 'edited_approved'
+                        ? { status: 'edited_approved' as const }
+                        : { ...CLEARED_TRANSLATION, status: 'pending' as const }),
+                      isAbsent,
                       needsReview: true,
                     }
                   : {}),
@@ -512,7 +528,7 @@ export function SimpleConfigTab({
           }
         } else {
           const created: StationSessionRecord = {
-            id: `sess_${teacher.id}_${rec.tenLopBaoCao}_${rec.ngayHoc.replace(/\//g, '')}_${Date.now()}_${added}`,
+            id: `sess_${teacher.id}_${rec.tenLopBaoCao}_${rec.ngayHoc.replace(/\//g, '')}_${Date.now()}_${added}${occurrence > 1 ? `_p${occurrence}` : ''}`,
             sourceSheetId: teacher.id,
             sourceSheetUrl: teacher.sheetUrl,
             teacherName: rowTeacherName,
@@ -538,9 +554,9 @@ export function SimpleConfigTab({
             finalNotes: '',
             matchedStudents: [],
             ambiguousNames: [],
-            isAbsent: false,
-            needsReview: false,
-            reviewNote: '',
+            isAbsent,
+            needsReview: isAbsent,
+            reviewNote: isAbsent ? 'Phát hiện buổi nghỉ cả lớp.' : '',
             status: 'pending',
           };
           nextSessions.unshift(created);

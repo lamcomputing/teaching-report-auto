@@ -1,4 +1,4 @@
-import { ABSENCE_REGEX, removeDiacritics } from './normalizers.ts';
+import { ABSENCE_REGEX, isClassAbsent, removeDiacritics } from './normalizers.ts';
 import { normalizeStudentPronounsVi } from './stationEngine.ts';
 import { TranslationRule } from '../types/station.ts';
 
@@ -587,9 +587,8 @@ export function tryTranslateLocally(
     : { vi: '', matched: [] };
 
   const isAbsent =
-    ABSENCE_REGEX.test(item.teachingNotes) ||
-    Boolean(teachingNotesVi && ABSENCE_REGEX.test(teachingNotesVi)) ||
-    (ABSENCE_REGEX.test(item.comment) && !item.teachingNotes.trim());
+    isClassAbsent(item.teachingNotes, item.comment) ||
+    Boolean(teachingNotesVi && ABSENCE_REGEX.test(teachingNotesVi));
 
   const matchedStudents = Array.from(
     new Set([...(commentRes?.matched ?? []), ...(notesRes?.matched ?? [])])

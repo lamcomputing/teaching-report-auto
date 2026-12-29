@@ -705,6 +705,16 @@ export function parseHorizontalReportMatrix(
   return records;
 }
 
+const TEMPLATE_LABEL_RE =
+  /^[•\-–\s]*(?:overall comments?|class performance|well-performing students?|students? needing improvement)\s*[:;]?\s*$/i;
+
+/** Drop the unfilled labels of the teacher comment template ("• Well-Performing Student:" with no name). */
+export function stripEmptyTemplateLabels(text: string): string {
+  const parts = text.split(/\s*\|\s*|(?=•)/).map((p) => p.trim()).filter(Boolean);
+  const kept = parts.filter((p) => !TEMPLATE_LABEL_RE.test(p));
+  return kept.length === parts.length ? text : kept.join(' | ');
+}
+
 /**
  * Parse vertical weekly report matrix with:
  * - Score-based conflict-free column assignment (prevents Unit/Lesson hijacking Material, etc.)
@@ -748,7 +758,8 @@ export function parseVerticalReportMatrix(
     const rawMaterial = materialCol >= 0 ? cleanTextForSharePoint(row[materialCol]) : '';
     const noiDung = contentCol >= 0 ? cleanTextForSharePoint(row[contentCol]) : '';
     const btvn = homeworkCol >= 0 ? cleanTextForSharePoint(row[homeworkCol]) : '';
-    const nhanXet = commentCol >= 0 ? cleanTextForSharePoint(row[commentCol]) : '';
+    const nhanXet =
+      commentCol >= 0 ? stripEmptyTemplateLabels(cleanTextForSharePoint(row[commentCol])) : '';
     const ghiChu = noteCol >= 0 ? cleanTextForSharePoint(row[noteCol]) : '';
     const giaoVien = teacherCol >= 0 ? cleanTextForSharePoint(row[teacherCol]) : '';
 
@@ -791,9 +802,6 @@ export function parseVerticalReportMatrix(
     // Filter out "nt" continuation rows (empty BTVN & comment)
     if (isNtContinuationRow(noiDung, btvn, nhanXet)) continue;
 
-    // Skip blank template rows that have class + date prefilled but zero teaching data
-    if (!hasPayload) continue;
-
     // Smart per-class material fill-down (never leaks across different classes)
     let giaoTrinh = rawMaterial;
     if (giaoTrinh) {
@@ -805,6 +813,9 @@ export function parseVerticalReportMatrix(
       lastMaterialForClass = '';
       lastMaterialClassKey = tenLopBaoCao;
     }
+
+    // Skip rows not filled in yet: class, date and textbook are prefilled by the weekly template
+    if (!noiDung && !btvn && !nhanXet && !ghiChu) continue;
 
     records.push({
       sourceKey,

@@ -1387,6 +1387,8 @@ export function SimpleResultTab({
             value={selectedReportId}
             onChange={(e) => {
               setSelectedReportId(e.target.value);
+              // A class or teacher filter from another report would hide every row of this one
+              setColFilters({});
               setShowColMenu(false);
               setOpenFilterCol(null);
             }}
