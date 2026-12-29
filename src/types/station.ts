@@ -131,5 +131,7 @@ export interface StationState {
   classProfiles: ClassSemesterProfile[];
   roster: StudentRosterEntry[];
   translationRules?: TranslationRule[];
+  /** How parent messages address each teacher, by teacherInputs id */
+  teacherTitles?: Record<string, 'Thầy' | 'Cô'>;
   sessions: StationSessionRecord[];
 }

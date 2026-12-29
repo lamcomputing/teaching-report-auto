@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { Cloud, LogIn } from 'lucide-react';
 import {
   ClassSemesterProfile,
   StationSessionRecord,
@@ -32,12 +31,43 @@ import { SimpleTab, TopBar } from './components/TopBar';
 import { SimpleConfigTab } from './components/SimpleConfigTab';
 import { SimpleResultTab } from './components/SimpleResultTab';
 import { auth, signInWithGoogle, signOutUser } from './firebase';
+import { AccessGate } from './components/AccessGate';
+import { MessagesTab } from './components/MessagesTab';
+import { SharedConfigPanel } from './components/SharedConfigPanel';
 import {
-  ensureWorkspaceInitialized,
+  checkIsAdmin,
+  ConfigConflictError,
+  fetchPublishedConfig,
+  loadLegacyConfig,
+  publishConfig,
   sanitizeFirestoreId,
-  subscribeWorkspaceState,
-  syncStateDiffToCloud,
 } from './lib/cloudSync';
+import {
+  applySharedConfig,
+  decryptConfig,
+  encryptConfig,
+  pickSharedConfig,
+} from './lib/sharedConfig';
+
+const ACCESS_CODE_KEY = 'oea_access_code';
+const CONFIG_VERSION_KEY = 'oea_config_version';
+const LEGACY_LOADED_KEY = 'oea_legacy_config_loaded';
+
+function readLocal(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeLocal(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage blocked: the code is asked again next time
+  }
+}
 
 interface ToastState {
   message: string;
@@ -90,18 +120,27 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const [isCloudSynced, setIsCloudSynced] = useState(false);
-  const [dismissedAuthBanner, setDismissedAuthBanner] = useState(false);
 
-  // Refs for loop-free, quota-efficient diff syncing
+  // Shared configuration: opened with the access code, published by admins only
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [accessCode, setAccessCode] = useState(() => readLocal(ACCESS_CODE_KEY));
+  const [configVersion, setConfigVersion] = useState(() => Number(readLocal(CONFIG_VERSION_KEY)) || 0);
+  const [publishedSig, setPublishedSig] = useState('');
+
   const latestStateRef = useRef<StationState>(stationState);
   latestStateRef.current = stationState;
-  const lastCloudStateRef = useRef<StationState | null>(null);
-  const applyingRemoteRef = useRef(false);
-  const syncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    saveStationState(stationState);
+    if (saveStationState(stationState)) return;
+    // Storage full: drop the oldest weeks so new work is still saved
+    const newest = Math.max(0, ...stationState.sessions.map((s) => s.weekNumber ?? 0));
+    const kept = stationState.sessions.filter((s) => (s.weekNumber ?? newest) > newest - 8);
+    if (kept.length < stationState.sessions.length) {
+      setStationState((prev) => ({ ...prev, sessions: kept }));
+      notify('Bộ nhớ trình duyệt đầy, app đã bỏ các buổi cũ hơn 8 tuần.', 'info');
+    } else {
+      notify('Không lưu được trên trình duyệt này. Hãy tải Excel trước khi đóng trang.', 'error');
+    }
   }, [stationState]);
 
   const notify = (message: string, tone: 'info' | 'success' | 'error' = 'info') => {
@@ -111,139 +150,117 @@ export default function App() {
     }, 3400);
   };
 
-  // 1. Auth readiness gate
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+    return onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
-      if (!firebaseUser) {
-        setIsCloudSynced(false);
-        lastCloudStateRef.current = null;
-      }
+      setIsAdmin(false);
+      if (firebaseUser) void checkIsAdmin(firebaseUser).then(setIsAdmin);
     });
-    return unsub;
   }, []);
 
-  // 2. Connect to shared OEA Firestore workspace when signed in
-  const uid = user?.uid ?? null;
   const userName = user?.displayName || user?.email?.split('@')[0] || null;
 
-  useEffect(() => {
-    if (!authReady || !uid) return;
-    let cancelled = false;
-    let unsubscribe: (() => void) | null = null;
+  const rememberConfig = (code: string, version: number) => {
+    setAccessCode(code);
+    setConfigVersion(version);
+    writeLocal(ACCESS_CODE_KEY, code);
+    writeLocal(CONFIG_VERSION_KEY, String(version));
+  };
 
-    const connect = async () => {
-      try {
-        const init = await ensureWorkspaceInitialized(
-          uid,
-          userName || 'Thành viên OEA',
-          latestStateRef.current
-        );
-        if (cancelled) return;
-
-        if (init.createdNew) {
-          lastCloudStateRef.current = latestStateRef.current;
-          notify('Đã khởi tạo cấu hình dùng chung trên Cloud cho team OEA.', 'success');
-        }
-
-        unsubscribe = subscribeWorkspaceState(
-          (patch) => {
-            applyingRemoteRef.current = true;
-            setStationState((prev) => {
-              const next: StationState = {
-                ...prev,
-                ...(patch.rosterSheetUrl !== undefined
-                  ? { rosterSheetUrl: patch.rosterSheetUrl }
-                  : {}),
-                ...(patch.classProfileSheetUrl !== undefined
-                  ? { classProfileSheetUrl: patch.classProfileSheetUrl }
-                  : {}),
-                ...(patch.preferSemesterProfile !== undefined
-                  ? { preferSemesterProfile: patch.preferSemesterProfile }
-                  : {}),
-                ...(patch.teacherInputs !== undefined
-                  ? { teacherInputs: patch.teacherInputs }
-                  : {}),
-                ...(patch.targetReports !== undefined
-                  ? { targetReports: patch.targetReports }
-                  : {}),
-                ...(patch.classProfiles !== undefined
-                  ? { classProfiles: patch.classProfiles }
-                  : {}),
-                ...(patch.sessions !== undefined ? { sessions: patch.sessions } : {}),
-              };
-              lastCloudStateRef.current = next;
-              return next;
-            });
-            setIsCloudSynced(true);
-            window.setTimeout(() => {
-              applyingRemoteRef.current = false;
-            }, 50);
-          },
-          (err) => {
-            console.error('Workspace sync error:', err);
-            notify('Không đồng bộ được dữ liệu Cloud. Vui lòng kiểm tra đăng nhập.', 'error');
-          }
-        );
-      } catch (err) {
-        if (!cancelled) {
-          console.error('Failed to connect shared workspace:', err);
-          notify('Không kết nối được kho cấu hình dùng chung trên Cloud.', 'error');
-        }
+  /** Loads the shared configuration. Returns an error message, or null when it is up to date. */
+  const openSharedConfig = async (code: string): Promise<string | null> => {
+    try {
+      const published = await fetchPublishedConfig();
+      if (!published) return 'Quản trị viên chưa lưu cấu hình chung.';
+      const config = await decryptConfig(published.encrypted, code);
+      if (!config) return 'Mã truy cập không đúng.';
+      setPublishedSig(JSON.stringify(config));
+      // Same version as last time: keep this browser's own column and class changes
+      if (published.version !== configVersion) {
+        setStationState((prev) => applySharedConfig(prev, config));
       }
-    };
-
-    void connect();
-
-    return () => {
-      cancelled = true;
-      if (unsubscribe) unsubscribe();
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
-    };
-  }, [authReady, uid, userName]);
-
-  // 3. Debounced diff-only sync back to Firestore (>= 1.2s, skips no-op writes & remote echoes)
-  useEffect(() => {
-    if (!authReady || !uid || !isCloudSynced || applyingRemoteRef.current) return;
-    if (!lastCloudStateRef.current) return;
-
-    if (syncTimerRef.current !== null) {
-      window.clearTimeout(syncTimerRef.current);
+      rememberConfig(code, published.version);
+      return null;
+    } catch {
+      return 'Không tải được cấu hình chung. Hãy kiểm tra mạng rồi thử lại.';
     }
+  };
 
-    syncTimerRef.current = window.setTimeout(() => {
-      const prevCloud = lastCloudStateRef.current;
-      const current = latestStateRef.current;
-      if (!prevCloud || applyingRemoteRef.current) return;
-
-      void syncStateDiffToCloud(uid, userName || 'Thành viên OEA', prevCloud, current)
-        .then((writes) => {
-          if (writes > 0) {
-            lastCloudStateRef.current = current;
-          }
-        })
-        .catch((err) => {
-          console.error('Cloud save failed:', err);
-        });
-    }, 1200);
-
-    return () => {
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
+  // Refresh with the remembered code on every visit
+  useEffect(() => {
+    if (!accessCode) return;
+    void openSharedConfig(accessCode).then((error) => {
+      if (error === 'Mã truy cập không đúng.') {
+        setAccessCode('');
+        writeLocal(ACCESS_CODE_KEY, '');
+        notify('Mã truy cập đã đổi. Hãy hỏi quản trị viên mã mới.', 'error');
+      } else if (error) {
+        notify(`${error} Đang dùng cấu hình đã lưu trên máy.`, 'error');
       }
-    };
-  }, [stationState, authReady, uid, userName, isCloudSynced]);
+    });
+  }, []);
+
+  // First run after the upgrade: bring over the configuration of the previous version
+  useEffect(() => {
+    if (!isAdmin || accessCode || readLocal(LEGACY_LOADED_KEY)) return;
+    void (async () => {
+      try {
+        if (await fetchPublishedConfig()) return;
+        const legacy = await loadLegacyConfig();
+        if (!legacy) return;
+        setStationState((prev) => applySharedConfig(prev, legacy));
+        writeLocal(LEGACY_LOADED_KEY, '1');
+        notify('Đã nạp cấu hình cũ. Hãy đặt mã truy cập ở tab Cấu hình để chia sẻ.', 'success');
+      } catch (err) {
+        console.error('Could not load the previous configuration:', err);
+        notify('Không nạp được cấu hình cũ trên Cloud.', 'error');
+      }
+    })();
+  }, [isAdmin]);
+
+  const handleSaveSharedConfig = async (newCode?: string): Promise<boolean> => {
+    if (!user) return false;
+    const code = newCode?.trim() || accessCode;
+    try {
+      const existing = accessCode ? null : await fetchPublishedConfig();
+      if (
+        existing &&
+        !window.confirm(
+          'Đã có cấu hình chung mà máy này chưa mở. Lưu bây giờ sẽ thay toàn bộ cấu hình đó. Tiếp tục?'
+        )
+      ) {
+        return false;
+      }
+      const config = pickSharedConfig(latestStateRef.current);
+      const encrypted = await encryptConfig(config, code);
+      const version = await publishConfig(encrypted, user.uid, accessCode ? configVersion : null);
+      rememberConfig(code, version);
+      setPublishedSig(JSON.stringify(config));
+      notify('Đã lưu cấu hình chung.', 'success');
+      return true;
+    } catch (err) {
+      console.error('Could not publish the shared configuration:', err);
+      notify(
+        err instanceof ConfigConflictError
+          ? `${err.message} Hãy tải lại trang để lấy bản mới rồi sửa lại.`
+          : `Không lưu được cấu hình chung: ${err instanceof Error ? err.message : 'lỗi không rõ'}`,
+        'error'
+      );
+      return false;
+    }
+  };
+
+  const hasUnsavedConfig = useMemo(
+    () => isAdmin && JSON.stringify(pickSharedConfig(stationState)) !== publishedSig,
+    [isAdmin, stationState, publishedSig]
+  );
 
   const handleSignIn = async () => {
     setIsSigningIn(true);
     try {
       await signInWithGoogle();
-      notify('Đăng nhập thành công — đang đồng bộ cấu hình dùng chung của team.', 'success');
+      notify('Đăng nhập thành công.', 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (!msg.includes('popup-closed-by-user')) {
@@ -654,53 +671,37 @@ export default function App() {
     notify('Đã nạp dữ liệu buổi học mẫu (không ảnh hưởng link bạn đã cấu hình).', 'success');
   };
 
+  const visibleTab: SimpleTab = activeTab === 'config' && !isAdmin ? 'results' : activeTab;
+
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-[#0F172A] flex flex-col">
       <TopBar
-        activeTab={activeTab}
+        activeTab={visibleTab}
         onSelectTab={setActiveTab}
         totalSessions={stationState.sessions.length}
         userDisplayName={userName}
         authReady={authReady}
         isSigningIn={isSigningIn}
-        isCloudSynced={isCloudSynced}
+        isAdmin={isAdmin}
         onSignIn={() => void handleSignIn()}
         onSignOut={() => void handleSignOut()}
       />
 
-      {authReady && !user && !dismissedAuthBanner && (
-        <div className="bg-[#E7EEF6]/80 border-b border-slate-200 px-4 py-2">
-          <div className="max-w-[1520px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#1E3A5F]">
-            <div className="flex items-center gap-2">
-              <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                Đăng nhập Google để tải ngay bộ link đã cài sẵn dùng chung của team OEA và tự động lưu mọi chỉnh sửa.
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={isSigningIn}
-                onClick={() => void handleSignIn()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-[#1E3A5F] hover:bg-[#162B47] rounded cursor-pointer disabled:opacity-50"
-              >
-                <LogIn className="w-3 h-3" aria-hidden="true" />
-                Đăng nhập ngay
-              </button>
-              <button
-                type="button"
-                onClick={() => setDismissedAuthBanner(true)}
-                className="text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer"
-              >
-                Ẩn
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <main className="flex-1 max-w-[1520px] w-full mx-auto px-4 md:px-6 py-5">
-        {activeTab === 'results' ? (
+        {!accessCode && !isAdmin ? (
+          <AccessGate onSubmit={openSharedConfig} />
+        ) : visibleTab === 'messages' ? (
+          <MessagesTab
+            state={stationState}
+            onSetTeacherTitle={(teacherId, title) =>
+              setStationState((prev) => ({
+                ...prev,
+                teacherTitles: { ...prev.teacherTitles, [teacherId]: title },
+              }))
+            }
+            onNotify={notify}
+          />
+        ) : visibleTab === 'results' ? (
           <SimpleResultTab
             state={stationState}
             syncWeek={syncWeek}
@@ -711,22 +712,30 @@ export default function App() {
             onBatchApplyTranslations={handleBatchApplyTranslations}
             onRefreshConfiguredSheets={handleSyncAllConfiguredTeachers}
             isRefreshing={isRefreshingAll}
-            onGoToConfig={() => setActiveTab('config')}
+            onGoToConfig={isAdmin ? () => setActiveTab('config') : undefined}
             onLoadDemoData={handleLoadDemoSessions}
             onNotify={notify}
           />
         ) : (
-          <SimpleConfigTab
-            state={stationState}
-            syncWeek={syncWeek}
-            onChangeSyncWeek={setSyncWeek}
-            onUpdateState={setStationState}
-            onSyncAllTeachers={handleSyncAllConfiguredTeachers}
-            isSyncingAll={isRefreshingAll}
-            onResetDemoData={handleLoadDemoSessions}
-            onGoToResults={() => setActiveTab('results')}
-            onNotify={notify}
-          />
+          <>
+            <SharedConfigPanel
+              key={accessCode ? 'has-code' : 'no-code'}
+              hasCode={Boolean(accessCode)}
+              hasUnsavedChanges={hasUnsavedConfig}
+              onSave={handleSaveSharedConfig}
+            />
+            <SimpleConfigTab
+              state={stationState}
+              syncWeek={syncWeek}
+              onChangeSyncWeek={setSyncWeek}
+              onUpdateState={setStationState}
+              onSyncAllTeachers={handleSyncAllConfiguredTeachers}
+              isSyncingAll={isRefreshingAll}
+              onResetDemoData={handleLoadDemoSessions}
+              onGoToResults={() => setActiveTab('results')}
+              onNotify={notify}
+            />
+          </>
         )}
       </main>
 

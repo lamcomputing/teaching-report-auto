@@ -19,16 +19,8 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isValidShortId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
     function incoming() {
       return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
     }
 
     function isAdmin() {
@@ -38,355 +30,35 @@ service cloud.firestore {
       );
     }
 
-    function canAccessWorkspace(workspaceId) {
-      let ws = get(/databases/$(database)/documents/workspaces/$(workspaceId)).data;
-      return ws.isPublicTeamPreset == true || ws.ownerId == request.auth.uid || isAdmin();
-    }
-
-    // --- Validation Blueprints (Anti-Update-Gap) ---
-    function isValidWorkspace(data, workspaceId) {
-      return data.keys().hasAll([
-          'id', 'name', 'ownerId', 'rosterSheetUrl', 'isPublicTeamPreset',
-          'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'name', 'ownerId', 'rosterSheetUrl', 'classProfileSheetUrl', 'preferSemesterProfile',
-          'isPublicTeamPreset', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
-        ])
-        && data.id == workspaceId
-        && isValidShortId(data.id)
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-        && isValidId(data.ownerId)
-        && data.rosterSheetUrl is string && data.rosterSheetUrl.size() <= 500
-        && (!('classProfileSheetUrl' in data) || (data.classProfileSheetUrl is string && data.classProfileSheetUrl.size() <= 500))
-        && (!('preferSemesterProfile' in data) || data.preferSemesterProfile is bool)
-        && data.isPublicTeamPreset is bool
-        && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid
-        && data.updatedByName is string && data.updatedByName.size() <= 100
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp && data.updatedAt == request.time;
-    }
-
-    function isValidTeacherInput(data, workspaceId, inputId) {
-      return data.keys().hasAll([
-          'id', 'workspaceId', 'teacherName', 'sheetUrl', 'sheetName',
-          'detectedDocTitle', 'recordCount', 'lastSyncedAt',
-          'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'workspaceId', 'teacherName', 'sheetUrl', 'sheetName',
-          'detectedDocTitle', 'recordCount', 'lastSyncedAt',
-          'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.id == inputId
-        && isValidId(data.id)
-        && data.workspaceId == workspaceId
-        && isValidShortId(data.workspaceId)
-        && data.teacherName is string && data.teacherName.size() <= 100
-        && data.sheetUrl is string && data.sheetUrl.size() <= 500
-        && data.sheetName is string && data.sheetName.size() <= 120
-        && data.detectedDocTitle is string && data.detectedDocTitle.size() <= 200
-        && data.recordCount is number && data.recordCount >= 0 && data.recordCount <= 10000
-        && data.lastSyncedAt is string && data.lastSyncedAt.size() <= 40
-        && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp && data.updatedAt == request.time;
-    }
-
-    function isValidTargetReport(data, workspaceId, reportId) {
-      return data.keys().hasAll([
-          'id', 'workspaceId', 'code', 'label', 'sheetUrl',
-          'detectedDocTitle', 'detectedSheetName', 'layout',
-          'columns', 'classPrefixes', 'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'workspaceId', 'code', 'label', 'sheetUrl',
-          'detectedDocTitle', 'detectedSheetName', 'layout',
-          'columns', 'classPrefixes', 'availableWeeks', 'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.id == reportId
-        && isValidId(data.id)
-        && data.workspaceId == workspaceId
-        && isValidShortId(data.workspaceId)
-        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40
-        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
-        && data.sheetUrl is string && data.sheetUrl.size() <= 500
-        && data.detectedDocTitle is string && data.detectedDocTitle.size() <= 200
-        && data.detectedSheetName is string && data.detectedSheetName.size() <= 120
-        && data.layout is string && (data.layout == 'vertical' || data.layout == 'horizontal')
-        && data.columns is list && data.columns.size() <= 16
-        && (data.columns.size() == 0 || data.columns[0] is map)
-        && data.classPrefixes is list && data.classPrefixes.size() <= 120
-        && (data.classPrefixes.size() == 0 || data.classPrefixes[0] is string)
-        && (!('availableWeeks' in data) || (data.availableWeeks is list && data.availableWeeks.size() <= 60))
-        && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp && data.updatedAt == request.time;
-    }
-
-    function isValidClassProfile(data, workspaceId, profileId) {
-      return data.keys().hasAll([
-          'id', 'workspaceId', 'className', 'teacherName', 'material', 'targetReportId',
-          'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'workspaceId', 'className', 'teacherName', 'material', 'targetReportId',
-          'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.id == profileId
-        && isValidId(data.id)
-        && data.workspaceId == workspaceId
-        && isValidShortId(data.workspaceId)
-        && data.className is string && data.className.size() >= 1 && data.className.size() <= 40
-        && data.teacherName is string && data.teacherName.size() <= 100
-        && data.material is string && data.material.size() <= 500
-        && data.targetReportId is string && data.targetReportId.size() <= 128
-        && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp && data.updatedAt == request.time;
-    }
-
-    function isValidSession(data, workspaceId, sessionId) {
-      return data.keys().hasAll([
-          'id', 'workspaceId', 'sourceSheetId', 'sourceSheetUrl', 'teacherName',
-          'className', 'date', 'targetReportId',
-          'origMaterial', 'origTeachingNotes', 'origHomework', 'origComment', 'origNotes',
-          'aiMaterial', 'aiTeachingNotes', 'aiHomework', 'aiComment', 'aiNotes',
-          'finalMaterial', 'finalTeachingNotes', 'finalHomework', 'finalComment', 'finalNotes',
-          'isAbsent', 'needsReview', 'reviewNote', 'status',
-          'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'workspaceId', 'sourceSheetId', 'sourceSheetUrl', 'teacherName',
-          'className', 'date', 'weekNumber', 'sourceTabName', 'targetReportId',
-          'origMaterial', 'origTeachingNotes', 'origHomework', 'origComment', 'origNotes',
-          'aiMaterial', 'aiTeachingNotes', 'aiHomework', 'aiComment', 'aiNotes',
-          'finalMaterial', 'finalTeachingNotes', 'finalHomework', 'finalComment', 'finalNotes',
-          'isAbsent', 'needsReview', 'reviewNote', 'status',
-          'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.id == sessionId
-        && isValidId(data.id)
-        && data.workspaceId == workspaceId
-        && isValidShortId(data.workspaceId)
-        && data.sourceSheetId is string && data.sourceSheetId.size() <= 128
-        && data.sourceSheetUrl is string && data.sourceSheetUrl.size() <= 500
-        && data.teacherName is string && data.teacherName.size() <= 100
-        && data.className is string && data.className.size() >= 1 && data.className.size() <= 40
-        && data.date is string && data.date.size() >= 1 && data.date.size() <= 20
-        && (!('weekNumber' in data) || (data.weekNumber is number && data.weekNumber >= 0 && data.weekNumber <= 60))
-        && (!('sourceTabName' in data) || (data.sourceTabName is string && data.sourceTabName.size() <= 120))
-        && data.targetReportId is string && data.targetReportId.size() <= 128
-        && data.origMaterial is string && data.origMaterial.size() <= 500
-        && data.origTeachingNotes is string && data.origTeachingNotes.size() <= 2500
-        && data.origHomework is string && data.origHomework.size() <= 1500
-        && data.origComment is string && data.origComment.size() <= 2500
-        && data.origNotes is string && data.origNotes.size() <= 1000
-        && data.aiMaterial is string && data.aiMaterial.size() <= 500
-        && data.aiTeachingNotes is string && data.aiTeachingNotes.size() <= 2500
-        && data.aiHomework is string && data.aiHomework.size() <= 1500
-        && data.aiComment is string && data.aiComment.size() <= 2500
-        && data.aiNotes is string && data.aiNotes.size() <= 1000
-        && data.finalMaterial is string && data.finalMaterial.size() <= 500
-        && data.finalTeachingNotes is string && data.finalTeachingNotes.size() <= 2500
-        && data.finalHomework is string && data.finalHomework.size() <= 1500
-        && data.finalComment is string && data.finalComment.size() <= 2500
-        && data.finalNotes is string && data.finalNotes.size() <= 1000
-        && data.isAbsent is bool
-        && data.needsReview is bool
-        && data.reviewNote is string && data.reviewNote.size() <= 400
-        && data.status is string && data.status in ['pending', 'suggested', 'approved', 'edited_approved']
-        && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp && data.updatedAt == request.time;
-    }
-
-    // --- Collection: /admins/{adminId} ---
+    // --- Collection: /admins/{adminId} --- (add a document named after the person's uid in the console)
     match /admins/{adminId} {
       allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // --- Collection: /publicConfigs/{configId} ---
+    // Anyone may read this document, but its content is encrypted with the team access code.
+    match /publicConfigs/{configId} {
+      allow get: if isValidId(configId);
       allow list: if false;
-      allow create, update, delete: if false;
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && incoming().keys().hasOnly(['salt', 'iv', 'data', 'updatedBy', 'updatedAt'])
+        && incoming().keys().hasAll(['salt', 'iv', 'data', 'updatedBy', 'updatedAt'])
+        && incoming().salt is string && incoming().salt.size() <= 64
+        && incoming().iv is string && incoming().iv.size() <= 64
+        && incoming().data is string && incoming().data.size() <= 900000
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
     }
 
     // --- Collection: /workspaces/{workspaceId} ---
+    // Data of the previous version. Admins can read it once to migrate, or delete it.
     match /workspaces/{workspaceId} {
-      allow get: if isSignedIn() && isValidShortId(workspaceId)
-        && (resource == null || existing().isPublicTeamPreset == true || existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if false;
-
-      allow create: if isVerifiedUser()
-        && isValidShortId(workspaceId)
-        && isValidWorkspace(incoming(), workspaceId)
-        && incoming().createdAt == request.time
-        && (incoming().ownerId == request.auth.uid || isAdmin());
-
-      allow update: if isVerifiedUser()
-        && isValidShortId(workspaceId)
-        && isValidWorkspace(incoming(), workspaceId)
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && (
-          isAdmin() ||
-          (
-            (existing().isPublicTeamPreset == true || existing().ownerId == request.auth.uid)
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'rosterSheetUrl', 'classProfileSheetUrl', 'preferSemesterProfile',
-              'updatedBy', 'updatedByName', 'updatedAt'
-            ])
-          )
-        );
-
-      allow delete: if isAdmin() && isValidShortId(workspaceId);
-
-      // --- Subcollection: /workspaces/{workspaceId}/teacherInputs/{inputId} ---
-      match /teacherInputs/{inputId} {
-        allow get: if isSignedIn() && isValidShortId(workspaceId) && isValidId(inputId)
-          && canAccessWorkspace(workspaceId);
-        allow list: if isSignedIn()
-          && resource.data.workspaceId == workspaceId
-          && canAccessWorkspace(workspaceId);
-
-        allow create: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(inputId)
-          && isValidTeacherInput(incoming(), workspaceId, inputId)
-          && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
-          && canAccessWorkspace(workspaceId);
-
-        allow update: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(inputId)
-          && isValidTeacherInput(incoming(), workspaceId, inputId)
-          && incoming().workspaceId == existing().workspaceId
-          && incoming().createdAt == existing().createdAt
-          && canAccessWorkspace(workspaceId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'teacherName', 'sheetUrl', 'sheetName', 'detectedDocTitle',
-              'recordCount', 'lastSyncedAt', 'updatedBy', 'updatedAt'
-            ])
-          );
-
-        allow delete: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(inputId)
-          && canAccessWorkspace(workspaceId);
-      }
-
-      // --- Subcollection: /workspaces/{workspaceId}/targetReports/{reportId} ---
-      match /targetReports/{reportId} {
-        allow get: if isSignedIn() && isValidShortId(workspaceId) && isValidId(reportId)
-          && canAccessWorkspace(workspaceId);
-        allow list: if isSignedIn()
-          && resource.data.workspaceId == workspaceId
-          && canAccessWorkspace(workspaceId);
-
-        allow create: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(reportId)
-          && isValidTargetReport(incoming(), workspaceId, reportId)
-          && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
-          && canAccessWorkspace(workspaceId);
-
-        allow update: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(reportId)
-          && isValidTargetReport(incoming(), workspaceId, reportId)
-          && incoming().workspaceId == existing().workspaceId
-          && incoming().createdAt == existing().createdAt
-          && canAccessWorkspace(workspaceId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'code', 'label', 'sheetUrl', 'detectedDocTitle', 'detectedSheetName',
-              'layout', 'columns', 'classPrefixes', 'availableWeeks', 'updatedBy', 'updatedAt'
-            ])
-          );
-
-        allow delete: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(reportId)
-          && canAccessWorkspace(workspaceId);
-      }
-
-      // --- Subcollection: /workspaces/{workspaceId}/classProfiles/{profileId} ---
-      match /classProfiles/{profileId} {
-        allow get: if isSignedIn() && isValidShortId(workspaceId) && isValidId(profileId)
-          && canAccessWorkspace(workspaceId);
-        allow list: if isSignedIn()
-          && resource.data.workspaceId == workspaceId
-          && canAccessWorkspace(workspaceId);
-
-        allow create: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(profileId)
-          && isValidClassProfile(incoming(), workspaceId, profileId)
-          && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
-          && canAccessWorkspace(workspaceId);
-
-        allow update: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(profileId)
-          && isValidClassProfile(incoming(), workspaceId, profileId)
-          && incoming().workspaceId == existing().workspaceId
-          && incoming().createdAt == existing().createdAt
-          && canAccessWorkspace(workspaceId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'className', 'teacherName', 'material', 'targetReportId',
-              'updatedBy', 'updatedAt'
-            ])
-          );
-
-        allow delete: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(profileId)
-          && canAccessWorkspace(workspaceId);
-      }
-
-      // --- Subcollection: /workspaces/{workspaceId}/sessions/{sessionId} ---
-      match /sessions/{sessionId} {
-        allow get: if isSignedIn() && isValidShortId(workspaceId) && isValidId(sessionId)
-          && canAccessWorkspace(workspaceId);
-        allow list: if isSignedIn()
-          && resource.data.workspaceId == workspaceId
-          && canAccessWorkspace(workspaceId);
-
-        allow create: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(sessionId)
-          && isValidSession(incoming(), workspaceId, sessionId)
-          && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
-          && canAccessWorkspace(workspaceId);
-
-        allow update: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(sessionId)
-          && isValidSession(incoming(), workspaceId, sessionId)
-          && incoming().workspaceId == existing().workspaceId
-          && incoming().createdAt == existing().createdAt
-          && canAccessWorkspace(workspaceId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'sourceSheetId', 'sourceSheetUrl', 'teacherName', 'className', 'date', 'weekNumber', 'sourceTabName', 'targetReportId',
-              'origMaterial', 'origTeachingNotes', 'origHomework', 'origComment', 'origNotes',
-              'aiMaterial', 'aiTeachingNotes', 'aiHomework', 'aiComment', 'aiNotes',
-              'finalMaterial', 'finalTeachingNotes', 'finalHomework', 'finalComment', 'finalNotes',
-              'isAbsent', 'needsReview', 'reviewNote', 'status', 'updatedBy', 'updatedAt'
-            ])
-          );
-
-        allow delete: if isVerifiedUser()
-          && isValidShortId(workspaceId)
-          && isValidId(sessionId)
-          && canAccessWorkspace(workspaceId);
+      allow get, delete: if isAdmin();
+      match /{collectionId}/{docId} {
+        allow read, delete: if isAdmin();
       }
     }
   }

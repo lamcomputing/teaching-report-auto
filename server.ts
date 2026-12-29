@@ -59,6 +59,28 @@ function buildTmKey(engine: string, field: string, text: string): string {
   return `${engine}|${field}|${text.trim().replace(/\s+/g, ' ').toLowerCase()}`;
 }
 
+/** One failed chunk (rate limit, malformed JSON) must not discard the others: retry it once, then skip it. */
+async function runTranslateChunks<T>(
+  chunks: T[],
+  run: (chunk: T) => Promise<Array<Record<string, unknown>>>
+): Promise<Array<Array<Record<string, unknown>>>> {
+  return Promise.all(
+    chunks.map(async (chunk) => {
+      try {
+        return await run(chunk);
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        try {
+          return await run(chunk);
+        } catch (err) {
+          console.error('Translate chunk failed:', err instanceof Error ? err.message : err);
+          return [];
+        }
+      }
+    })
+  );
+}
+
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -591,6 +613,7 @@ async function startServer() {
         reviewNote: string;
         usedCache: boolean;
         usedAi: boolean;
+        failed: boolean;
       };
 
       const resolvedMap = new Map<string, ResolvedEntry>();
@@ -663,6 +686,7 @@ async function startServer() {
           reviewNote: local.isAbsent ? 'Phát hiện buổi nghỉ cả lớp.' : '',
           usedCache,
           usedAi: false,
+          failed: false,
         };
         resolvedMap.set(item.id, entry);
 
@@ -793,29 +817,27 @@ QUY TẮC BẮT BUỘC:
             );
           }
 
-          const chunkOutputs = await Promise.all(
-            chunks.map(async (chunk) => {
-              const interaction = await ai.interactions.create({
-                model: 'gemini-3.5-flash-lite',
-                system_instruction: fastInstruction,
-                input: JSON.stringify({ items: chunk }),
-                store: false,
-                response_format: {
-                  type: 'text',
-                  mime_type: 'application/json',
-                  schema: fastSchema,
-                },
-              });
-              const rawText = interaction.output_text?.trim();
-              if (!rawText) return [];
-              const parsed = JSON.parse(rawText);
-              return Array.isArray(parsed.results) ? parsed.results : [];
-            })
-          );
+          const chunkOutputs = await runTranslateChunks(chunks, async (chunk) => {
+            const interaction = await ai.interactions.create({
+              model: 'gemini-3.5-flash-lite',
+              system_instruction: fastInstruction,
+              input: JSON.stringify({ items: chunk }),
+              store: false,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: fastSchema,
+              },
+            });
+            const rawText = interaction.output_text?.trim();
+            if (!rawText) return [];
+            const parsed = JSON.parse(rawText);
+            return Array.isArray(parsed.results) ? parsed.results : [];
+          });
 
           const repResultMap = new Map<string, Record<string, unknown>>();
           for (const r of chunkOutputs.flat()) {
-            repResultMap.set(String(r.id ?? ''), r as Record<string, unknown>);
+            repResultMap.set(String(r.id ?? ''), r);
           }
 
           for (const { representative, members } of uniqueRepresentatives) {
@@ -847,6 +869,10 @@ QUY TẮC BẮT BUỘC:
             for (const member of members) {
               const entry = resolvedMap.get(member.id)!;
               entry.usedAi = true;
+              if (!aiOut) {
+                entry.failed = true;
+                continue;
+              }
               if (entry.materialVi === null) entry.materialVi = String(aiOut?.materialVi ?? member.material);
               if (entry.teachingNotesVi === null) entry.teachingNotesVi = String(aiOut?.teachingNotesVi ?? member.teachingNotes);
               if (entry.homeworkVi === null) entry.homeworkVi = String(aiOut?.homeworkVi ?? member.homework);
@@ -949,32 +975,30 @@ QUY TẮC BẮT BUỘC:
             );
           }
 
-          const chunkOutputs = await Promise.all(
-            chunks.map(async (chunk) => {
-              const interaction = await ai.interactions.create({
-                model: 'gemini-helium',
-                system_instruction: systemInstruction,
-                input: JSON.stringify({ items: chunk }),
-                generation_config: {
-                  thinking_level: 'minimal',
-                },
-                store: false,
-                response_format: {
-                  type: 'text',
-                  mime_type: 'application/json',
-                  schema: responseSchema,
-                },
-              });
-              const rawText = interaction.output_text?.trim();
-              if (!rawText) return [];
-              const parsed = JSON.parse(rawText);
-              return Array.isArray(parsed.results) ? parsed.results : [];
-            })
-          );
+          const chunkOutputs = await runTranslateChunks(chunks, async (chunk) => {
+            const interaction = await ai.interactions.create({
+              model: 'gemini-helium',
+              system_instruction: systemInstruction,
+              input: JSON.stringify({ items: chunk }),
+              generation_config: {
+                thinking_level: 'minimal',
+              },
+              store: false,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: responseSchema,
+              },
+            });
+            const rawText = interaction.output_text?.trim();
+            if (!rawText) return [];
+            const parsed = JSON.parse(rawText);
+            return Array.isArray(parsed.results) ? parsed.results : [];
+          });
 
           const repResultMap = new Map<string, Record<string, unknown>>();
           for (const r of chunkOutputs.flat()) {
-            repResultMap.set(String(r.id ?? ''), r as Record<string, unknown>);
+            repResultMap.set(String(r.id ?? ''), r);
           }
 
           for (const { representative, members } of uniqueRepresentatives) {
@@ -1006,6 +1030,10 @@ QUY TẮC BẮT BUỘC:
             for (const member of members) {
               const entry = resolvedMap.get(member.id)!;
               entry.usedAi = true;
+              if (!aiOut) {
+                entry.failed = true;
+                continue;
+              }
               if (entry.materialVi === null) entry.materialVi = String(aiOut?.materialVi ?? member.material);
               if (entry.teachingNotesVi === null) entry.teachingNotesVi = String(aiOut?.teachingNotesVi ?? member.teachingNotes);
               if (entry.homeworkVi === null) entry.homeworkVi = String(aiOut?.homeworkVi ?? member.homework);
@@ -1035,7 +1063,8 @@ QUY TẮC BẮT BUỘC:
         }
       }
 
-      const finalResults = items.map((item) => {
+      const failedIds = items.filter((it) => resolvedMap.get(it.id)!.failed).map((it) => it.id);
+      const finalResults = items.filter((it) => !resolvedMap.get(it.id)!.failed).map((item) => {
         const entry = resolvedMap.get(item.id)!;
         return {
           id: entry.id,
@@ -1062,6 +1091,7 @@ QUY TẮC BẮT BUỘC:
           aiCount,
         },
         results: finalResults,
+        failedIds,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Lỗi khi gọi dịch thuật';
