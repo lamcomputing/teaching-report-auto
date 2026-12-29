@@ -337,6 +337,13 @@ async function startServer() {
             selectedParsed = resTab.parsed;
             matchedByRegex = true;
           }
+        } else if (
+          mode !== 'template' &&
+          sheetNames.some((n) => extractWeekNumberFromTabName(n) !== null)
+        ) {
+          // Never substitute another week's data for the week that was asked for
+          res.status(404).json({ error: `File này chưa có tab Tuần ${requestedWeek}.` });
+          return;
         }
       }
 

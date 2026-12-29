@@ -16,10 +16,15 @@ import {
   mergeMaterialWithSemesterProfile,
   rerouteSessionsToTargetReports,
   saveStationState,
+  CLEARED_TRANSLATION,
+  createOccurrenceCounter,
+  sessionMergeKey,
+  sessionOccurrence,
 } from './lib/stationEngine';
 import {
   extractWeekNumberFromTabName,
   inferWeekNumberFromDate,
+  isClassAbsent,
   normalizeClassName,
 } from './lib/normalizers';
 import { ParsedReportRecord } from './types';
@@ -441,7 +446,10 @@ export default function App() {
         const baseSessions = prev.sessions.filter((s) => !s.id.startsWith('demo_'));
         const existingByKey = new Map<string, StationSessionRecord>();
         baseSessions.forEach((s) =>
-          existingByKey.set(`${s.className}|${s.date}|${s.sourceSheetId}`, s)
+          existingByKey.set(
+            sessionMergeKey(s.className, s.date, s.sourceSheetId, sessionOccurrence(s.id)),
+            s
+          )
         );
         const nextSessions = [...baseSessions];
 
@@ -492,9 +500,12 @@ export default function App() {
           if (!res || !res.ok) continue;
           const sheetTeacherName = resolvedTeacherNameById.get(res.teacherId) || res.extractedName;
 
+          const nextOccurrence = createOccurrenceCounter();
           for (const rec of res.records) {
             if (!rec.tenLopBaoCao || !rec.ngayHoc) continue;
-            const key = `${rec.tenLopBaoCao}|${rec.ngayHoc}|${res.teacherId}`;
+            const occurrence = nextOccurrence(rec.tenLopBaoCao, rec.ngayHoc);
+            const key = sessionMergeKey(rec.tenLopBaoCao, rec.ngayHoc, res.teacherId, occurrence);
+            const isAbsent = isClassAbsent(rec.noiDung, rec.nhanXet);
             const existing = existingByKey.get(key);
             const prof = profileByClass.get(normalizeClassName(rec.tenLopBaoCao));
             const rowTeacherName =
@@ -545,8 +556,10 @@ export default function App() {
                           origHomework: rec.btvn,
                           origComment: rec.nhanXet,
                           origNotes: rec.ghiChu,
-                          status:
-                            existing.status === 'edited_approved' ? 'edited_approved' : 'pending',
+                          ...(existing.status === 'edited_approved'
+                            ? { status: 'edited_approved' as const }
+                            : { ...CLEARED_TRANSLATION, status: 'pending' as const }),
+                          isAbsent,
                           needsReview: true,
                         }
                       : {}),
@@ -555,7 +568,7 @@ export default function App() {
               }
             } else {
               const safeId = sanitizeFirestoreId(
-                `sess_${res.teacherId}_${rec.tenLopBaoCao}_${rec.ngayHoc.replace(/\//g, '')}_${addedCounter}`,
+                `sess_${res.teacherId}_${rec.tenLopBaoCao}_${rec.ngayHoc.replace(/\//g, '')}_${addedCounter}${occurrence > 1 ? `_p${occurrence}` : ''}`,
                 'sess'
               );
               const created: StationSessionRecord = {
@@ -585,9 +598,9 @@ export default function App() {
                 finalNotes: '',
                 matchedStudents: [],
                 ambiguousNames: [],
-                isAbsent: false,
-                needsReview: false,
-                reviewNote: '',
+                isAbsent,
+                needsReview: isAbsent,
+                reviewNote: isAbsent ? 'Phát hiện buổi nghỉ cả lớp.' : '',
                 status: 'pending',
               };
               nextSessions.unshift(created);

@@ -18,6 +18,7 @@ import {
   extractWeekNumberFromTabName,
   inferWeekNumberFromDate,
   isNtContinuationRow,
+  isClassAbsent,
   normalizeClassName,
   normalizeDateDDMMYYYY,
 } from './normalizers';
@@ -48,7 +49,10 @@ import {
   createDefaultStationState,
   createNewTargetReport,
   createNewTeacherInput,
+  createOccurrenceCounter,
   deriveClassPrefixesFromReport,
+  sessionMergeKey,
+  sessionOccurrence,
   extractClassProfilesFromSessions,
   extractTeacherNameFromSheetTitle,
   inferColumnFieldFromHeader,
@@ -796,9 +800,13 @@ test('Case 17: Primary 6-period (6t) class detection, routing without collapsing
   assert.equal(inferTargetReportId('1A1', reports), 'bc_pri_2t');
   assert.equal(inferTargetReportId('5A3', reports), 'bc_pri_2t');
 
-  // 6. Week number inference from date matches 2026-2027 academic calendar (Mon 31/08/2026 = Week 1)
-  assert.equal(inferWeekNumberFromDate('31/08/2026'), 1);
-  assert.equal(inferWeekNumberFromDate('22/12/2026'), 17);
+  // 6. Week numbers match the tab names of the real report files (Mon 03/08/2026 = Week 1)
+  assert.equal(inferWeekNumberFromDate('03/08/2026'), 1);
+  assert.equal(inferWeekNumberFromDate('31/08/2026'), 5);
+  assert.equal(inferWeekNumberFromDate('22/12/2026'), 21);
+  assert.equal(inferWeekNumberFromDate('28/12/2026'), 22);
+  assert.equal(inferWeekNumberFromDate('01/01/2027'), 22);
+  assert.equal(inferWeekNumberFromDate('04/01/2027'), 23);
   assert.equal(inferWeekNumberFromDate('invalid'), undefined);
 });
 
@@ -886,3 +894,57 @@ test('Case 18: 3-layer deterministic local translator resolves standard fields w
 
 
 
+
+test('Case 19: "6prd" titles, unfilled template rows, two lessons a day, and whole-class absence', () => {
+  // 1. The real file titles end in "_6prd" / "_2prd": the two reports must not claim the same classes
+  const p6 = deriveClassPrefixesFromReport([], 'Pri - Nhật ký bài giảng năm học 2026-2027_6prd');
+  const p2 = deriveClassPrefixesFromReport([], 'Pri - Nhật ký bài giảng năm học 2026-2027_2prd');
+  assert.ok(p6.includes('2OEA'));
+  assert.deepEqual(p2, ['1', '2', '3', '4', '5']);
+  const base = buildDefaultTargetReports();
+  const reports = [
+    ...base,
+    { ...createNewTargetReport(base), id: 'pri2', classPrefixes: p2 },
+    { ...createNewTargetReport(base), id: 'pri6', classPrefixes: p6 },
+  ];
+  assert.equal(inferTargetReportId('2OEA-1', reports), 'pri6');
+  assert.equal(inferTargetReportId('2C1', reports), 'pri2');
+
+  // 2. Teacher sheet: prefilled rows are skipped, textbook still fills down, same-day lessons both stay
+  const blank = '• Overall Comments:\n• Well-Performing Student: \n• Student Needing Improvement:';
+  const { records } = parseWeeklyReportMatrix(
+    [
+      ['Class', 'Date', 'Book', 'Check attendance', 'Unit & Page', 'Homework', 'Overall Comments'],
+      ['2OEA-1', '22/12/2026', 'KB2', 'Attendance:', 'Unit 10', '', '• Overall Comments: Good.\n• Well-Performing Student:'],
+      ['2OEA-1', '22/12/2026', '', 'Attendance:', 'Unit 11', '', blank],
+      ['2OEA-1', '24/12/2026', '', 'Attendance:', '', '', blank],
+      ['4A', '24/12/2026', 'GW4', 'Attendance:', 'Cancel', '', blank],
+    ],
+    'GV 01',
+    'Week 21 (21/12-25/12)'
+  );
+  assert.deepEqual(
+    records.map((r) => [r.tenLopBaoCao, r.noiDung, r.giaoTrinh, r.nhanXet]),
+    [
+      ['2OEA_1', 'Unit 10', 'KB2', '• Overall Comments: Good.'],
+      ['2OEA_1', 'Unit 11', 'KB2', ''],
+      ['4A', 'Cancel', 'GW4', ''],
+    ]
+  );
+  const next = createOccurrenceCounter();
+  const keys = records.map((r) =>
+    sessionMergeKey(r.tenLopBaoCao, r.ngayHoc, 'gv_01', next(r.tenLopBaoCao, r.ngayHoc))
+  );
+  assert.equal(new Set(keys).size, 3);
+  assert.equal(sessionOccurrence('sess_gv_01_2OEA_1_22122026_0'), 1);
+  assert.equal(sessionOccurrence('sess_gv_01_2OEA_1_22122026_1_p2'), 2);
+
+  // 3. Whole-class absence
+  for (const t of ['Cancel', 'NGHỈ LỄ GIÁNG SINH', "New Year's Day off", 'NGHỈ TẾT', 'Nghỉ', 'No lesson today', 'Class off due to exam', 'Lớp nghỉ', 'Hủy tiết']) {
+    assert.equal(isClassAbsent(t, ''), true, t);
+  }
+  for (const t of ['Unit 5: Holidays', 'Holiday vocabulary, p.32', 'Christmas activities', 'Hoạt động Giáng sinh']) {
+    assert.equal(isClassAbsent(t, ''), false, t);
+  }
+  assert.equal(isClassAbsent('Unit 4', 'Nam nghỉ học hôm nay'), false);
+});

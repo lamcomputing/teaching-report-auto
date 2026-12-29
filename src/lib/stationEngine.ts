@@ -649,7 +649,9 @@ export function deriveClassPrefixesFromReport(
     normTitle.includes('thpt') ||
     /\b(?:high\s*school|c3|cap\s*3)\b/.test(normTitle);
   const isIntensive6 =
-    /(?:6\s*tiet|6t\b|6\s*period|oea|chuyen|tang\s*cuong|intensive|cambridge)/.test(normTitle);
+    /(?:(?:^|\D)6\s*(?:tiet|t|prds?|periods?)(?![a-z])|oea|chuyen|tang\s*cuong|intensive|cambridge)/.test(
+      normTitle.replace(/oea\s*viet\s*nam/g, '')
+    );
 
   if (isPrimary && !isThcs && !isThpt) {
     return isIntensive6
@@ -1311,6 +1313,48 @@ function getFieldValue(session: StationSessionRecord, field: TargetReportColumnK
       return '';
   }
 }
+
+/**
+ * A class can have two lessons on the same day, so class + date + teacher is not unique.
+ * The 2nd, 3rd... lesson of a day is marked by a "_p2", "_p3" suffix on the session id.
+ */
+export function sessionMergeKey(
+  className: string,
+  date: string,
+  teacherId: string,
+  occurrence: number
+): string {
+  return `${className}|${date}|${teacherId}|${occurrence}`;
+}
+
+export function sessionOccurrence(sessionId: string): number {
+  const m = sessionId.match(/_p(\d+)$/);
+  return m ? Number(m[1]) : 1;
+}
+
+/** Returns a counter giving 1, 2, 3... for repeated class + date pairs within one sheet. */
+export function createOccurrenceCounter(): (className: string, date: string) => number {
+  const seen = new Map<string, number>();
+  return (className, date) => {
+    const n = (seen.get(`${className}|${date}`) ?? 0) + 1;
+    seen.set(`${className}|${date}`, n);
+    return n;
+  };
+}
+
+/** Translations of the previous source text: cleared when the teacher changes the source. */
+export const CLEARED_TRANSLATION = {
+  aiMaterial: '',
+  aiTeachingNotes: '',
+  aiHomework: '',
+  aiComment: '',
+  aiNotes: '',
+  finalMaterial: '',
+  finalTeachingNotes: '',
+  finalHomework: '',
+  finalComment: '',
+  finalNotes: '',
+} as const;
 
 /**
  * Generate an exact 2D matrix matching a Target Report's visible columns in exact user-arranged order.

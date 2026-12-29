@@ -1,7 +1,16 @@
 import { ClassMapping } from '../types';
 
+/**
+ * Whole-class absence wording. A bare "holiday" is NOT enough: "Unit 5: Holidays" is a lesson topic.
+ */
 export const ABSENCE_REGEX =
-  /lớp nghỉ|nghỉ học|nghỉ lễ|tạm nghỉ|trùng lịch|hủy tiết|nghỉ do|cancel|holiday|no class/i;
+  /lớp (?:được )?nghỉ|nghỉ học|nghỉ lễ|nghỉ tết|tạm nghỉ|trùng lịch|h[uủ][yỷ] tiết|nghỉ do|^\s*nghỉ(?=\s|$|[.,:;!(-])|\bcancel(?:s|led|ed|lation)?\b|\bno (?:class|lesson|school)\b|\bday off\b|\bclass(?:es)? (?:is |was |are |were )?off\b|\bschool (?:is |was )?closed\b|\b(?:public|national|bank) holiday\b|^\s*(?:(?:christmas|new year(?:['’]?s)?|tet)\s+)?holidays?\s*[.!]?\s*$/i;
+
+/** Whole-class absence: lesson content decides; the comment only counts when there is no content. */
+export function isClassAbsent(lessonContent: string, comment: string): boolean {
+  if (lessonContent.trim()) return ABSENCE_REGEX.test(lessonContent);
+  return ABSENCE_REGEX.test(comment);
+}
 
 export function removeDiacritics(input: string): string {
   return input
@@ -126,7 +135,9 @@ export function normalizeDateDDMMYYYY(input: unknown): string {
 
   if (input instanceof Date) {
     if (Number.isNaN(input.getTime())) return '';
-    return `${pad2(input.getDate())}/${pad2(input.getMonth() + 1)}/${input.getFullYear()}`;
+    // SheetJS can return a few seconds before midnight in Asia/Saigon, which reads as the previous day
+    const d = new Date(input.getTime() + 5 * 60_000);
+    return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
   }
 
   // Excel serial date (number of days since 1899-12-30)
@@ -291,9 +302,8 @@ export function detectWeekTabName(sheetNames: string[], weekNumber: number): str
  * Infer school-year week number (Tuần 1..48) from a dd/mm/yyyy date as a clean fallback
  * when a teacher sheet does not specify a week number in its tab name.
  * Anchors:
- *  - 2025-2026 school year: Tuần 1 starts Monday 01/09/2025
- *  - 2026-2027 school year: Tuần 1 starts Monday 31/08/2026 (matches getDefaultWeekSchedules)
- *  - 2027-2028 school year: Tuần 1 starts Monday 30/08/2027
+ *  - 2026-2027 school year: Tuần 1 starts Monday 03/08/2026 (matches the tab names in the report files)
+ *  - Other years: first Monday of August. Confirm each year against the real files.
  */
 export function inferWeekNumberFromDate(dateDDMMYYYY: string): number | undefined {
   const m = (dateDDMMYYYY || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -304,21 +314,12 @@ export function inferWeekNumberFromDate(dateDDMMYYYY: string): number | undefine
   if (!isValidYMD(y, mo, d)) return undefined;
 
   const targetMs = Date.UTC(y, mo - 1, d);
-  // Determine which school year this date belongs to (starts late Aug / early Sep)
-  const schoolStartYear = mo >= 8 && !(mo === 8 && d < 24) ? y : y - 1;
-
-  let anchorMs: number;
-  if (schoolStartYear === 2025) {
-    anchorMs = Date.UTC(2025, 8, 1); // Mon 01/09/2025
-  } else if (schoolStartYear === 2026) {
-    anchorMs = Date.UTC(2026, 7, 31); // Mon 31/08/2026
-  } else {
-    // Nearest Monday on or before Sep 1 of schoolStartYear
-    const sep1 = new Date(Date.UTC(schoolStartYear, 8, 1));
-    const dow = sep1.getUTCDay(); // 0=Sun, 1=Mon..6=Sat
-    const diffToMon = dow === 0 ? -6 : 1 - dow;
-    anchorMs = sep1.getTime() + diffToMon * 86400_000;
-  }
+  const firstMondayOfAugust = (year: number): number => {
+    const dow = new Date(Date.UTC(year, 7, 1)).getUTCDay();
+    return Date.UTC(year, 7, 1 + ((8 - dow) % 7));
+  };
+  const anchorMs =
+    targetMs >= firstMondayOfAugust(y) ? firstMondayOfAugust(y) : firstMondayOfAugust(y - 1);
 
   const diffDays = Math.floor((targetMs - anchorMs) / 86400_000);
   if (diffDays < 0) return undefined;
