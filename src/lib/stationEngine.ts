@@ -1278,11 +1278,13 @@ export function loadStationState(): StationState {
   }
 }
 
-export function saveStationState(state: StationState): void {
+/** Returns false when the browser could not store the state (storage full or blocked). */
+export function saveStationState(state: StationState): boolean {
   try {
     localStorage.setItem(STATION_STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch {
-    // Ignore storage quota errors
+    return false;
   }
 }
 
@@ -1299,7 +1301,8 @@ function getFieldValue(session: StationSessionRecord, field: TargetReportColumnK
     case 'homework':
       return session.finalHomework || session.origHomework;
     case 'comment':
-      return session.finalComment || session.origComment;
+      // Never export the untranslated English comment; the screen shows this cell as empty too
+      return session.finalComment;
     case 'origComment':
       return session.origComment;
     case 'aiComment':

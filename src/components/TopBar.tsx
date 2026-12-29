@@ -1,6 +1,6 @@
 import { Cloud, LogIn, LogOut } from 'lucide-react';
 
-export type SimpleTab = 'results' | 'config';
+export type SimpleTab = 'results' | 'messages' | 'config';
 
 interface TopBarProps {
   activeTab: SimpleTab;
@@ -9,13 +9,14 @@ interface TopBarProps {
   userDisplayName: string | null;
   authReady: boolean;
   isSigningIn: boolean;
-  isCloudSynced: boolean;
+  isAdmin: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: SimpleTab; label: string }> = [
   { id: 'results', label: 'Kết quả' },
+  { id: 'messages', label: 'Tin nhắn' },
   { id: 'config', label: 'Cấu hình' },
 ];
 
@@ -26,7 +27,7 @@ export function TopBar({
   userDisplayName,
   authReady,
   isSigningIn,
-  isCloudSynced,
+  isAdmin,
   onSignIn,
   onSignOut,
 }: TopBarProps) {
@@ -42,9 +43,9 @@ export function TopBar({
           OEA Báo Cáo
         </button>
 
-        {/* Zone 2: Strictly 2 clean tabs */}
+        {/* Zone 2: Tabs (configuration is for admins) */}
         <nav aria-label="Điều hướng chính" className="flex items-center gap-8">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter((item) => item.id !== 'config' || isAdmin).map((item) => {
             const isActive = activeTab === item.id;
             return (
               <button
@@ -76,11 +77,11 @@ export function TopBar({
               <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
                 <span
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 max-w-[140px] truncate"
-                  title={`Đã kết nối cấu hình dùng chung (${userDisplayName})`}
+                  title={isAdmin ? 'Quản trị viên' : 'Tài khoản này không có quyền sửa cấu hình'}
                 >
                   <Cloud
                     className={`w-3.5 h-3.5 shrink-0 ${
-                      isCloudSynced ? 'text-emerald-600' : 'text-slate-400'
+                      isAdmin ? 'text-emerald-600' : 'text-slate-400'
                     }`}
                     aria-hidden="true"
                   />
@@ -104,7 +105,7 @@ export function TopBar({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1E3A5F] hover:bg-[#162B47] rounded-md cursor-pointer disabled:opacity-50"
               >
                 <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{isSigningIn ? 'Đang đăng nhập...' : 'Đăng nhập Google'}</span>
+                <span>{isSigningIn ? 'Đang đăng nhập...' : 'Quản trị'}</span>
               </button>
             )
           )}

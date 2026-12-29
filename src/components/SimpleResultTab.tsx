@@ -54,7 +54,8 @@ interface SimpleResultTabProps {
   onBatchApplyTranslations: (updates: Array<{ id: string; patch: Partial<StationSessionRecord> }>) => void;
   onRefreshConfiguredSheets: (overrideWeek?: 'auto' | number) => Promise<void>;
   isRefreshing: boolean;
-  onGoToConfig: () => void;
+  /** Only given to admins */
+  onGoToConfig?: () => void;
   onLoadDemoData: () => void;
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void;
 }
@@ -677,20 +678,31 @@ export function SimpleResultTab({
       let totalLocal = 0;
       let totalCache = 0;
       let totalAi = 0;
+      let failedCount = 0;
+      let lastError = '';
 
       for (let i = 0; i < payloadItems.length; i += CHUNK_SIZE) {
         const slice = payloadItems.slice(i, i + CHUNK_SIZE);
-        const resp = await fetch('/api/translate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            engine,
-            items: slice,
-            customRules: state.translationRules ?? [],
-          }),
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || 'Không dịch được tự động.');
+        let data;
+        try {
+          const resp = await fetch('/api/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              engine,
+              items: slice,
+              customRules: state.translationRules ?? [],
+            }),
+          });
+          data = await resp.json();
+          if (!resp.ok) throw new Error(data.error || 'Không dịch được tự động.');
+        } catch (err) {
+          // Keep the results of the other requests
+          failedCount += slice.length;
+          lastError = err instanceof Error ? err.message : 'Lỗi dịch thuật.';
+          continue;
+        }
+        failedCount += Array.isArray(data.failedIds) ? data.failedIds.length : 0;
         if (Array.isArray(data.results)) {
           allResults.push(...(data.results as Array<Record<string, unknown>>));
         }
@@ -732,6 +744,13 @@ export function SimpleResultTab({
       );
 
       onBatchApplyTranslations(updates);
+      if (failedCount > 0) {
+        onNotify(
+          `Đã dịch ${updates.length} buổi, ${failedCount} buổi chưa dịch được. Bấm dịch lại để thử tiếp.${lastError ? ` (${lastError})` : ''}`,
+          'error'
+        );
+        return;
+      }
       const sec = ((performance.now() - t0) / 1000).toFixed(1);
       const noAiCount = totalLocal + totalCache;
       const modelLabel =
@@ -816,6 +835,11 @@ export function SimpleResultTab({
     }
   };
 
+  const untranslatedNote = (rows: StationSessionRecord[]) => {
+    const n = rows.filter((r) => r.origComment.trim() && !r.finalComment.trim()).length;
+    return n > 0 ? ` Lưu ý: ${n} hàng chưa có nhận xét tiếng Việt nên cột nhận xét để trống.` : '';
+  };
+
   const triggerCopiedFlash = () => {
     setCopiedJustNow(true);
     window.setTimeout(() => setCopiedJustNow(false), 2000);
@@ -861,7 +885,7 @@ export function SimpleResultTab({
     await writeTextToClipboard(matrixToTsv(matrix));
     triggerCopiedFlash();
     onNotify(
-      `Đã copy hàng ${r + 1} (lớp ${row.className} · ${exportableColCount} cột báo cáo). Dán Ctrl+V vào Google Sheet!`,
+      `Đã copy hàng ${r + 1} (lớp ${row.className} · ${exportableColCount} cột báo cáo). Dán Ctrl+V vào Google Sheet!${untranslatedNote([row])}`,
       'success'
     );
   };
@@ -888,7 +912,7 @@ export function SimpleResultTab({
           ? `hàng ${r1 + 1} (lớp ${rowSlice[0].className})`
           : `${rowSlice.length} hàng (${r1 + 1}–${r2 + 1})`;
       onNotify(
-        `Đã copy ${label}${withHeader ? ' kèm dòng tiêu đề cột' : ''} (${exportableColCount} cột báo cáo).`,
+        `Đã copy ${label}${withHeader ? ' kèm dòng tiêu đề cột' : ''} (${exportableColCount} cột báo cáo).${untranslatedNote(rowSlice)}`,
         'success'
       );
       return;
@@ -925,7 +949,7 @@ export function SimpleResultTab({
     await writeTextToClipboard(matrixToTsv(matrix));
     triggerCopiedFlash();
     onNotify(
-      `Đã copy ${visibleRows.length} hàng${withHeader ? ' kèm dòng tiêu đề cột' : ''} (${exportableColCount} cột báo cáo của ${activeReport.code}). Dán Ctrl+V thẳng vào Google Sheet!`,
+      `Đã copy ${visibleRows.length} hàng${withHeader ? ' kèm dòng tiêu đề cột' : ''} (${exportableColCount} cột báo cáo của ${activeReport.code}). Dán Ctrl+V thẳng vào Google Sheet!${untranslatedNote(visibleRows)}`,
       'success'
     );
   };
@@ -1075,7 +1099,7 @@ export function SimpleResultTab({
           ? colFilters.date.selectedValues[0]
           : 'BaoCao';
     exportTargetReportExcel(exportableReport, matrix, dateTag);
-    onNotify(`Đã tải Excel ${activeReport.code}${selectedWeek !== 'ALL' ? ` (Tuần ${selectedWeek})` : ''}.`, 'success');
+    onNotify(`Đã tải Excel ${activeReport.code}${selectedWeek !== 'ALL' ? ` (Tuần ${selectedWeek})` : ''}.${untranslatedNote(visibleRows)}`, 'success');
   };
 
   const renderEditableTextOrView = (
@@ -2063,17 +2087,19 @@ export function SimpleResultTab({
                             Chưa có dữ liệu buổi học nào được kéo về.
                           </p>
                           <p className="text-slate-500">
-                            Dán link Google Sheet giáo viên 1 lần trong tab <strong>Cấu hình</strong>, sau đó bấm <strong>Kéo dữ liệu tất cả</strong> — hệ thống sẽ tự nhận tên giáo viên, cột bài học và phân loại đúng báo cáo.
+                            Chọn tuần rồi bấm nút kéo dữ liệu ở góc trên để lấy ghi chép từ các file của giáo viên.
                           </p>
                           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={onGoToConfig}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E3A5F] hover:bg-[#162B47] rounded-md cursor-pointer"
-                            >
-                              <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-                              Mở tab Cấu hình
-                            </button>
+                            {onGoToConfig && (
+                              <button
+                                type="button"
+                                onClick={onGoToConfig}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E3A5F] hover:bg-[#162B47] rounded-md cursor-pointer"
+                              >
+                                <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                                Mở tab Cấu hình
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={onLoadDemoData}

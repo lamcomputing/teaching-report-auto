@@ -1,3 +1,5 @@
+import { buildParentMessage, getBookCode, parseLessonRefs } from './parentMessage';
+import { decryptConfig, encryptConfig, pickSharedConfig } from './sharedConfig';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -947,4 +949,73 @@ test('Case 19: "6prd" titles, unfilled template rows, two lessons a day, and who
     assert.equal(isClassAbsent(t, ''), false, t);
   }
   assert.equal(isClassAbsent('Unit 4', 'Nam nghỉ học hôm nay'), false);
+});
+
+test('Case 20: untranslated comments are never exported in English', () => {
+  const [session] = buildDemoStationSessions();
+  const [report] = buildDefaultTargetReports();
+  const row = { ...session, origComment: 'Good class.', finalComment: '' };
+  assert.equal(buildTargetReportMatrix(report, [row], false).flat().includes('Good class.'), false);
+});
+
+test('Case 21: shared config opens only with the right access code', async () => {
+  const config = pickSharedConfig(createDefaultStationState());
+  const encrypted = await encryptConfig(config, 'ma-truy-cap-2026');
+  assert.deepEqual(
+    await decryptConfig(encrypted, ' ma-truy-cap-2026 '),
+    JSON.parse(JSON.stringify(config))
+  );
+  assert.equal(await decryptConfig(encrypted, 'sai-ma-truy-cap'), null);
+  await assert.rejects(encryptConfig(config, 'ngan'));
+});
+
+test('Case 22: parent messages for primary classes', () => {
+  // Pages: both writing styles, and "SGK 74-75 SBT 74-75" without a separator
+  assert.deepEqual(parseLessonRefs('Unit 8. SGK tr. 74-75 SBT tr. 74–75: Học 5 từ'), { units: [8], sgk: [74, 75], sbt: [74, 75] });
+  assert.deepEqual(parseLessonRefs('Unit 8 | SB p.73(listening)-74 | AB p.74'), { units: [8], sgk: [73, 74], sbt: [74] });
+  assert.deepEqual(parseLessonRefs('U5 PB58-59/AB48-49,89'), { units: [5], sgk: [58, 59], sbt: [48, 49, 89] });
+  assert.deepEqual(parseLessonRefs('PB unit 4, Page 51 and AB page number 41'), { units: [4], sgk: [51], sbt: [41] });
+  assert.deepEqual(parseLessonRefs('SGK và SBT tr. 76–77').sbt, [76, 77]);
+  assert.equal(getBookCode("Oxford Phonics World 1 & Kid's Box 1"), 'KB1');
+  assert.equal(getBookCode('Guess What 4'), 'GW4');
+
+  const students = ['Nguyễn Duy Khánh', 'Trần Minh Khôi', 'Lê Thế Anh', 'Vũ Thảo Linh', 'Đỗ Duy Anh', 'Phạm Quỳnh Chi'].map(
+    (fullName, i) => ({ id: `s${i}`, className: '5OEA-1', fullName, aliases: [] })
+  );
+  const ta = {
+    material: "Kid's Box 5",
+    content: 'Unit 8 SGK tr.73-74, SBT tr. 73-74: Thực hành sử dụng thì hiện tại hoàn thành',
+    comment:
+      'Lớp chú ý bài. Học sinh học tốt: Khánh, Khôi, Thế Anh tích cực phát biểu. Linh, Duy Anh làm bài tập cẩn thận, chính xác. | Học sinh cần cố gắng: Duy Khánh còn mất trật tự',
+  };
+  const gv = {
+    material: 'KB5',
+    content: 'Unit 8 SB p.73-74 AB p.74',
+    comment: '• Overall Comments: Good | • Well-Performing Student: Khoi, Quynh Chi | • Student Needing Improvement: None',
+  };
+  const msg = buildParentMessage({ className: '5OEA1', date: '23/12/2026', title: 'Thầy', gv, ta, students });
+  assert.equal(
+    msg.text,
+    [
+      '5OEA-1',
+      '23/12/2026 - [Tiếng Anh OEA] KB5: Unit 8 SGK tr.73-74, SBT tr. 73-74: Thực hành sử dụng thì hiện tại hoàn thành',
+      '. Thầy khen Duy Khánh tích cực phát biểu',
+      '. Thầy khen Minh Khôi tích cực phát biểu',
+      '. Thầy khen Thế Anh tích cực phát biểu',
+      '. Thầy khen Thảo Linh làm bài tập cẩn thận, chính xác',
+      '. Thầy khen Duy Anh làm bài tập cẩn thận, chính xác',
+      '. Thầy khen Quỳnh Chi tích cực tham gia buổi học',
+    ].join('\n')
+  );
+  assert.deepEqual(msg.warnings, [
+    'Lệch SBT trang: GV ghi 74, TA ghi 73-74',
+    '"Duy Khánh" vừa được khen vừa cần cố gắng',
+  ]);
+
+  // Ambiguous and unknown names are flagged, never guessed
+  const anh = buildParentMessage({ className: '5OEA1', date: '23/12/2026', title: 'Cô', gv: null, students, ta: { ...ta, comment: 'Học sinh học tốt: Anh, Bách.' } });
+  assert.ok(anh.warnings.some((w) => w.startsWith('"Anh" trùng tên: Lê Thế Anh, Đỗ Duy Anh')));
+  assert.ok(anh.warnings.includes('"Bách" không có trong danh sách lớp'));
+  assert.ok(anh.text.includes('. Cô khen Bách '));
+  assert.equal(buildParentMessage({ className: '5OEA1', date: '24/12/2026', title: 'Cô', gv, students, ta: { ...ta, content: 'NGHỈ LỄ GIÁNG SINH', comment: '' } }).isAbsent, true);
 });
