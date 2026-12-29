@@ -62,7 +62,8 @@ function buildTmKey(engine: string, field: string, text: string): string {
 /** One failed chunk (rate limit, malformed JSON) must not discard the others: retry it once, then skip it. */
 async function runTranslateChunks<T>(
   chunks: T[],
-  run: (chunk: T) => Promise<Array<Record<string, unknown>>>
+  run: (chunk: T) => Promise<Array<Record<string, unknown>>>,
+  onError: (err: unknown) => void
 ): Promise<Array<Array<Record<string, unknown>>>> {
   return Promise.all(
     chunks.map(async (chunk) => {
@@ -73,7 +74,8 @@ async function runTranslateChunks<T>(
         try {
           return await run(chunk);
         } catch (err) {
-          console.error('Translate chunk failed:', err instanceof Error ? err.message : err);
+          console.error('Translate chunk failed:', describeGeminiError(err));
+          onError(err);
           return [];
         }
       }
@@ -81,9 +83,28 @@ async function runTranslateChunks<T>(
   );
 }
 
+/** Turns a Gemini error into a short reason the user can act on. */
+function describeGeminiError(err: unknown): string {
+  // The SDK keeps Google's explanation in `body`; `message` only has the status code
+  const body = String((err as { body?: unknown } | null)?.body ?? '');
+  const googleMessage = body.match(/"message"\s*:\s*"([^"]+)"/)?.[1];
+  const raw = googleMessage ?? (err instanceof Error ? err.message : String(err));
+  const status = Number((err as { status?: unknown } | null)?.status) || 0;
+  if (/api[ _]?key/i.test(raw)) {
+    return 'Khóa Gemini không hợp lệ hoặc đã hết hạn. Hãy kiểm tra GEMINI_API_KEY trong Secrets.';
+  }
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(raw)) {
+    return 'Khóa Gemini đã hết lượt dùng hoặc gọi quá nhanh. Hãy đợi rồi thử lại, hoặc kiểm tra hạn mức trong AI Studio.';
+  }
+  if (status === 401 || status === 403) {
+    return 'Khóa Gemini không có quyền gọi mô hình dịch. Hãy kiểm tra GEMINI_API_KEY trong Secrets.';
+  }
+  return `Gemini báo lỗi${status ? ` ${status}` : ''}: ${raw.slice(0, 200)}`;
+}
+
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error('GEMINI_API_KEY_MISSING');
   }
   return new GoogleGenAI({
@@ -617,6 +638,10 @@ async function startServer() {
       };
 
       const resolvedMap = new Map<string, ResolvedEntry>();
+      let failureReason = '';
+      const noteFailure = (err: unknown) => {
+        failureReason = failureReason || describeGeminiError(err);
+      };
       let localCount = 0;
       let cacheCount = 0;
       let aiCount = 0;
@@ -833,7 +858,7 @@ QUY TẮC BẮT BUỘC:
             if (!rawText) return [];
             const parsed = JSON.parse(rawText);
             return Array.isArray(parsed.results) ? parsed.results : [];
-          });
+          }, noteFailure);
 
           const repResultMap = new Map<string, Record<string, unknown>>();
           for (const r of chunkOutputs.flat()) {
@@ -994,7 +1019,7 @@ QUY TẮC BẮT BUỘC:
             if (!rawText) return [];
             const parsed = JSON.parse(rawText);
             return Array.isArray(parsed.results) ? parsed.results : [];
-          });
+          }, noteFailure);
 
           const repResultMap = new Map<string, Record<string, unknown>>();
           for (const r of chunkOutputs.flat()) {
@@ -1092,6 +1117,7 @@ QUY TẮC BẮT BUỘC:
         },
         results: finalResults,
         failedIds,
+        failureReason,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Lỗi khi gọi dịch thuật';
