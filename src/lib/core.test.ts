@@ -1019,3 +1019,22 @@ test('Case 22: parent messages for primary classes', () => {
   assert.ok(anh.text.includes('. Cô khen Bách '));
   assert.equal(buildParentMessage({ className: '5OEA1', date: '24/12/2026', title: 'Cô', gv, students, ta: { ...ta, content: 'NGHỈ LỄ GIÁNG SINH', comment: '' } }).isAbsent, true);
 });
+
+test('Case 23: Local translator runs in linear time with zero ReDoS backtracking on long Unit notes and long comments', () => {
+  const t0 = performance.now();
+  const res = tryTranslateLocally({
+    id: 'redos-guard',
+    className: '6A1',
+    material: 'Global Success 6',
+    teachingNotes:
+      'Unit 5: Lesson 2 Vocabulary Grammar Reading Writing Listening Speaking Skills Review Practice Exercises 1 2 3 4 5 6 7 8 9 10!',
+    homework: 'WB p.28 ex 1, 2',
+    comment:
+      'Minh and An and Huy and Linh and Bao and Chau and Duc and Nam and Khang and Khoi and Phong and Long and Thu and Ngoc and Quynh and Trang and Ha and Mai and Vy and Nhi did something completely unexpected today!',
+  });
+  const elapsedMs = performance.now() - t0;
+  assert.equal(res.teachingNotesVi, null);
+  assert.equal(res.commentVi, null);
+  assert.ok(elapsedMs < 100, `Expected linear-time (<100ms), took ${elapsedMs.toFixed(1)}ms`);
+});
+

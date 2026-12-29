@@ -23,11 +23,25 @@ service cloud.firestore {
       return request.resource.data;
     }
 
+    function existing() {
+      return resource.data;
+    }
+
     function isAdmin() {
       return isVerifiedUser() && (
         request.auth.token.email == 'hieult.oeavietnam@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
+    }
+
+    function isValidPublicConfig(data) {
+      return data.keys().hasOnly(['salt', 'iv', 'data', 'updatedBy', 'updatedAt'])
+        && data.keys().hasAll(['salt', 'iv', 'data', 'updatedBy', 'updatedAt'])
+        && data.salt is string && data.salt.size() >= 1 && data.salt.size() <= 64
+        && data.iv is string && data.iv.size() >= 1 && data.iv.size() <= 64
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 900000
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
     }
 
     // --- Collection: /admins/{adminId} --- (add a document named after the person's uid in the console)
@@ -41,24 +55,25 @@ service cloud.firestore {
     match /publicConfigs/{configId} {
       allow get: if isValidId(configId);
       allow list: if false;
-      allow create, update: if isAdmin()
+      allow create: if isVerifiedUser()
         && isValidId(configId)
-        && incoming().keys().hasOnly(['salt', 'iv', 'data', 'updatedBy', 'updatedAt'])
-        && incoming().keys().hasAll(['salt', 'iv', 'data', 'updatedBy', 'updatedAt'])
-        && incoming().salt is string && incoming().salt.size() <= 64
-        && incoming().iv is string && incoming().iv.size() <= 64
-        && incoming().data is string && incoming().data.size() <= 900000
-        && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time;
-      allow delete: if isAdmin();
+        && isValidPublicConfig(incoming())
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(configId)
+        && isValidPublicConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['salt', 'iv', 'data', 'updatedBy', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(configId) && isAdmin();
     }
 
     // --- Collection: /workspaces/{workspaceId} ---
     // Data of the previous version. Admins can read it once to migrate, or delete it.
     match /workspaces/{workspaceId} {
-      allow get, delete: if isAdmin();
+      allow get, delete: if isVerifiedUser() && isValidId(workspaceId) && isAdmin();
       match /{collectionId}/{docId} {
-        allow read, delete: if isAdmin();
+        allow get, delete: if isVerifiedUser() && isValidId(workspaceId) && isValidId(docId) && isAdmin();
+        allow list: if isVerifiedUser() && isValidId(workspaceId) && resource.data.workspaceId == workspaceId && isAdmin();
       }
     }
   }

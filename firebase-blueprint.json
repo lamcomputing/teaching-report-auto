@@ -17,6 +17,35 @@
       },
       "required": ["uid", "createdAt"]
     },
+    "PublicConfig": {
+      "title": "PublicConfig",
+      "description": "AES-GCM encrypted shared team configuration document readable by anyone with the team access code and writable only by admins.",
+      "type": "object",
+      "properties": {
+        "salt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "iv": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["salt", "iv", "data", "updatedBy", "updatedAt"]
+    },
     "Workspace": {
       "title": "Workspace",
       "description": "Shared OEA team workspace holding preset Google Sheet configuration metadata.",
@@ -462,6 +491,10 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Trusted admin UID allowlist documents."
+    },
+    "/publicConfigs/{configId}": {
+      "schema": { "$ref": "#/entities/PublicConfig" },
+      "description": "Encrypted shared team configuration document (primary document: oea_main)."
     },
     "/workspaces/{workspaceId}": {
       "schema": { "$ref": "#/entities/Workspace" },

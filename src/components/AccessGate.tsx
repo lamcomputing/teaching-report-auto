@@ -2,10 +2,12 @@ import { FormEvent, useState } from 'react';
 
 interface AccessGateProps {
   onSubmit: (code: string) => Promise<string | null>;
+  onAdminSignIn?: () => void;
+  isSigningIn?: boolean;
 }
 
 /** Asks for the team access code. `onSubmit` returns an error message, or null when the code works. */
-export function AccessGate({ onSubmit }: AccessGateProps) {
+export function AccessGate({ onSubmit, onAdminSignIn, isSigningIn }: AccessGateProps) {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,6 +53,18 @@ export function AccessGate({ onSubmit }: AccessGateProps) {
       >
         {busy ? 'Đang mở...' : 'Vào app'}
       </button>
+      {onAdminSignIn && (
+        <div className="pt-3 border-t border-slate-100 text-center">
+          <button
+            type="button"
+            disabled={isSigningIn}
+            onClick={onAdminSignIn}
+            className="text-xs font-medium text-[#1E3A5F] hover:underline cursor-pointer disabled:opacity-50"
+          >
+            {isSigningIn ? 'Đang đăng nhập Google...' : 'Quản trị viên? Đăng nhập Google để vào Cấu hình'}
+          </button>
+        </div>
+      )}
     </form>
   );
 }

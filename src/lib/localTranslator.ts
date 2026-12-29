@@ -378,59 +378,88 @@ const WHOLE_CLASS_COMMENT_TEMPLATES: Array<{ re: RegExp; vi: string }> = [
   { re: /^(?:no\s+issues|no\s+problems|everything\s+went\s+well|all\s+good)(?:\s+today)?$/, vi: 'Buổi học diễn ra thuận lợi, không có vấn đề phát sinh.' },
 ];
 
-const STUDENT_NAME_GROUP =
-  "([A-ZÀ-Ỹ][a-zà-ỹ'-]+(?:\\s+[A-ZÀ-Ỹ][a-zà-ỹ'-]+){0,2}(?:\\s*(?:,|&|\\band\\b)\\s*[A-ZÀ-Ỹ][a-zà-ỹ'-]+(?:\\s+[A-ZÀ-Ỹ][a-zà-ỹ'-]+){0,2})*)";
+const NON_STUDENT_SUBJECT_RE =
+  /^(?:the\s+class|class|students?|all\s+students|everyone|kids|they|we|he|she|it|this|that|today|lesson|unit|homework|all|some|most|many|few)$/i;
+
+const NAME_WORD_RE = /^[A-Za-zÀ-ỹ][A-Za-zÀ-ỹ'-]*$/;
+
+/**
+ * Linear-time O(n) validator for a comma/"and"-separated list of student names
+ * (prevents regex backtracking on long free-form comments).
+ */
+function isPlausibleStudentNameList(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 140) return false;
+  if (NON_STUDENT_SUBJECT_RE.test(trimmed)) return false;
+
+  const parts = trimmed
+    .split(/\s*(?:,|&|\band\b)\s*/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length === 0 || parts.length > 8) return false;
+
+  for (const part of parts) {
+    if (NON_STUDENT_SUBJECT_RE.test(part)) return false;
+    const words = part.split(/\s+/);
+    if (words.length < 1 || words.length > 3) return false;
+    for (const w of words) {
+      if (!NAME_WORD_RE.test(w)) return false;
+    }
+  }
+  return true;
+}
 
 const STUDENT_COMMENT_TEMPLATES: Array<{
   re: RegExp;
   format: (namesVi: string) => string;
 }> = [
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+participated\\s+(?:very\\s+)?(?:well|actively|enthusiastically)(?:\\s+(?:today|in\\s+class))?$`, 'i'),
+    re: /^(.+?)\s+participated\s+(?:very\s+)?(?:well|actively|enthusiastically)(?:\s+(?:today|in\s+class))?$/i,
     format: (n) => `${n} tích cực tham gia phát biểu và xây dựng bài.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+did\\s+(?:a\\s+)?(?:very\\s+)?(?:good|great|excellent|wonderful)\\s+job(?:\\s+today)?$`, 'i'),
+    re: /^(.+?)\s+did\s+(?:a\s+)?(?:very\s+)?(?:good|great|excellent|wonderful)\s+job(?:\s+today)?$/i,
     format: (n) => `${n} hôm nay thể hiện rất tốt trong giờ học.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+(?:was|were)\\s+(?:very\\s+)?(?:active|engaged|enthusiastic|attentive|focused|helpful)(?:\\s+(?:today|in\\s+class))?$`, 'i'),
+    re: /^(.+?)\s+(?:was|were)\s+(?:very\s+)?(?:active|engaged|enthusiastic|attentive|focused|helpful)(?:\s+(?:today|in\s+class))?$/i,
     format: (n) => `${n} học tập rất tập trung và tích cực tham gia các hoạt động.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+(?:was|were)\\s+(?:a\\s+bit|a\\s+little|slightly|quite)?\\s*(?:quiet|shy)(?:\\s+(?:today|in\\s+class))?$`, 'i'),
+    re: /^(.+?)\s+(?:was|were)\s+(?:(?:a\s+bit|a\s+little|slightly|quite)\s+)?(?:quiet|shy)(?:\s+(?:today|in\s+class))?$/i,
     format: (n) => `${n} hôm nay hơi trầm, cần mạnh dạn phát biểu hơn.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+(?:was|were)\\s+(?:a\\s+bit|a\\s+little|slightly|quite)?\\s*(?:noisy|talkative|distracted)(?:\\s+(?:today|in\\s+class))?$`, 'i'),
+    re: /^(.+?)\s+(?:was|were)\s+(?:(?:a\s+bit|a\s+little|slightly|quite)\s+)?(?:noisy|talkative|distracted)(?:\s+(?:today|in\s+class))?$/i,
     format: (n) => `${n} hôm nay hơi mất tập trung, cần chú ý nghe giảng hơn.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+needs?\\s+to\\s+(?:focus|concentrate|pay\\s+more\\s+attention)(?:\\s+more)?(?:\\s+in\\s+class)?$`, 'i'),
+    re: /^(.+?)\s+needs?\s+to\s+(?:focus|concentrate|pay\s+more\s+attention)(?:\s+more)?(?:\s+in\s+class)?$/i,
     format: (n) => `${n} cần tập trung chú ý nghe giảng hơn trong giờ học.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+needs?\\s+to\\s+speak\\s+louder(?:\\s+in\\s+class)?$`, 'i'),
+    re: /^(.+?)\s+needs?\s+to\s+speak\s+louder(?:\s+in\s+class)?$/i,
     format: (n) => `${n} cần phát biểu to và rõ ràng hơn.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+needs?\\s+to\\s+(?:practice|practise)\\s+more$`, 'i'),
+    re: /^(.+?)\s+needs?\s+to\s+(?:practice|practise)\s+more$/i,
     format: (n) => `${n} cần luyện tập thêm ở nhà để nắm chắc bài hơn.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+(?:was|were)\\s+absent(?:\\s+today)?$`, 'i'),
+    re: /^(.+?)\s+(?:was|were)\s+absent(?:\s+today)?$/i,
     format: (n) => `${n} nghỉ học hôm nay.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+(?:was|were)\\s+late(?:\\s+(?:today|to\\s+class))?$`, 'i'),
+    re: /^(.+?)\s+(?:was|were)\s+late(?:\s+(?:today|to\s+class))?$/i,
     format: (n) => `${n} vào lớp muộn.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+(?:forgot|didn't\\s+do|did\\s+not\\s+do)\\s+(?:their\\s+|his\\s+|her\\s+)?(?:homework|hw)$`, 'i'),
+    re: /^(.+?)\s+(?:forgot|didn't\s+do|did\s+not\s+do)\s+(?:their\s+|his\s+|her\s+)?(?:homework|hw)$/i,
     format: (n) => `${n} chưa hoàn thành BTVN.`,
   },
   {
-    re: new RegExp(`^${STUDENT_NAME_GROUP}\\s+(?:finished|completed)\\s+(?:all\\s+)?(?:tasks?|work|exercises?)(?:\\s+(?:early|quickly|accurately|on\\s+time))?$`, 'i'),
+    re: /^(.+?)\s+(?:finished|completed)\s+(?:all\s+)?(?:tasks?|work|exercises?)(?:\s+(?:early|quickly|accurately|on\s+time))?$/i,
     format: (n) => `${n} hoàn thành đầy đủ và nhanh chóng các bài tập trên lớp.`,
   },
 ];
@@ -461,16 +490,13 @@ function translateCommentSentenceLocally(
   }
 
   const cleanOriginal = trimmed.replace(/[.!?]+$/, '').trim();
-  for (const tpl of STUDENT_COMMENT_TEMPLATES) {
-    const m = cleanOriginal.match(tpl.re);
-    if (m && m[1]) {
-      // Avoid mis-matching generic subject words as student names
-      const subjLower = m[1].toLowerCase().trim();
-      if (/^(?:the\s+class|class|students?|all\s+students|everyone|kids|they|we|he|she)$/.test(subjLower)) {
-        continue;
+  if (cleanOriginal.length <= 220) {
+    for (const tpl of STUDENT_COMMENT_TEMPLATES) {
+      const m = cleanOriginal.match(tpl.re);
+      if (m && m[1] && isPlausibleStudentNameList(m[1])) {
+        const { formatted, matched } = formatStudentNamesVi(m[1], students);
+        return { vi: tpl.format(formatted), matched };
       }
-      const { formatted, matched } = formatStudentNamesVi(m[1], students);
-      return { vi: tpl.format(formatted), matched };
     }
   }
 
@@ -523,6 +549,71 @@ export function tryTranslateCommentLocally(
   };
 }
 
+const CURRICULUM_TAG_TOKENS = new Set([
+  'unit',
+  'u',
+  'lesson',
+  'l',
+  'module',
+  'chapter',
+  'part',
+  'page',
+  'p',
+  'pp',
+  'review',
+  'revision',
+  'test',
+  'vocab',
+  'vocabulary',
+  'grammar',
+  'phonics',
+  'speaking',
+  'listening',
+  'reading',
+  'writing',
+  'skills',
+  'story',
+  'song',
+  'songs',
+  'project',
+  'communication',
+  'closer',
+  'look',
+  'getting',
+  'started',
+  'practice',
+  'practise',
+  'exercise',
+  'exercises',
+  'ex',
+  'and',
+  'a',
+]);
+
+/**
+ * Linear-time check for compact curriculum tags like
+ * "Unit 5 - Lesson 2: Vocabulary & Speaking" or "Unit 2 Phonics".
+ */
+function isShortCurriculumTag(trimmed: string): boolean {
+  if (trimmed.length === 0 || trimmed.length > 90) return false;
+  const startMatch = trimmed.match(/^(?:unit|u|lesson|l|module|chapter)\s*[0-9]+[a-z]?\b/i);
+  if (!startMatch) return false;
+
+  const rest = trimmed.slice(startMatch[0].length).replace(/\.$/, '').trim();
+  if (!rest) return true;
+
+  // Reject any unexpected punctuation (sentences, quotes, parens, exclamations, questions)
+  if (/[^a-z0-9\s\-–—:,/&+.]/i.test(rest)) return false;
+
+  const tokens = rest
+    .split(/[\s\-–—:,/&+]+/)
+    .map((t) => t.replace(/\.$/, '').toLowerCase())
+    .filter(Boolean);
+
+  if (tokens.length > 14) return false;
+  return tokens.every((tok) => CURRICULUM_TAG_TOKENS.has(tok) || /^[0-9]{1,3}[a-z]?$/.test(tok));
+}
+
 /**
  * Translate simple Teaching Notes deterministically (empty, already Vietnamese, custom rule,
  * absence/cancelled, or pure "Review Unit X" / "Unit X - Lesson Y" tags).
@@ -542,12 +633,8 @@ export function tryTranslateTeachingNotesLocally(
   const absence = tryTranslateAbsenceLocally(trimmed);
   if (absence) return absence;
 
-  // Pure Unit / Lesson / Page / Skill short tags (e.g. "Unit 5 - Lesson 2: Vocabulary & Speaking", "Unit 2 Phonics")
-  if (
-    /^(?:unit|u|lesson|l|module|chapter)\s*[0-9a-z]+(?:\s*(?:[-–—:,/]\s*|\s+)(?:lesson|part|page|pp?\.?|review|test|vocab(?:ulary)?|grammar|phonics|speaking|listening|reading|writing|skills|story|songs?|project|communication|a\s+closer\s+look|getting\s+started)(?:\s*(?:&|and|\+|,|-|\/)?\s*(?:[0-9a-z]+|vocab(?:ulary)?|grammar|phonics|speaking|listening|reading|writing|skills|review|practice|exercises?))*)*\.?$/i.test(
-      trimmed
-    )
-  ) {
+  // Pure Unit / Lesson / Page / Skill short tags (linear-time token check; zero regex backtracking)
+  if (isShortCurriculumTag(trimmed)) {
     return trimmed;
   }
 
